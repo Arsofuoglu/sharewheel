@@ -3,13 +3,15 @@
 -- Master DDL script: database, 9 tables, triggers and Conger views.
 -- Target: MySQL 8.0.16+ (InnoDB, CHECK constraints enforced), utf8mb4.
 --
--- DRAFT generated from the revised Assignment 1 schema.
--- Owner: DD. Must be run end-to-end in MySQL Workbench without errors
--- before seed data (02) and the app are built on top of it.
+-- DRAFT generated from the revised Assignment 1 schema. Owner: DD.
+-- Verified on MySQL 8.4.9: runs end-to-end without errors (9 tables,
+-- 5 triggers, 5 views); CHECK, UNIQUE, FK and trigger rules tested.
 --
 -- Run: MySQL Workbench > File > Open SQL Script > Execute (lightning icon)
 --   or: mysql -u root -p < sql/01_schema_ddl.sql
 -- The script is re-runnable: it drops and recreates the database.
+-- Running as a non-root user with binary logging on? Creating triggers
+-- then needs: SET PERSIST log_bin_trust_function_creators = 1; (as root)
 -- =====================================================================
 
 DROP DATABASE IF EXISTS sharewheel;
