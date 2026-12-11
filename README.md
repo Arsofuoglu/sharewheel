@@ -47,9 +47,9 @@ Create a `.env` file with your MySQL login first, then open http://127.0.0.1:500
 
 | Role | GitHub |
 |---|---|
-| Business Owner (BO) | _to be added_ |
-| Database Designer (DD) | _to be added_ |
-| AI Developer (AID) | _to be added_ |
+| Business Owner (BO) | [iam-goktug](https://github.com/iam-goktug) |
+| Database Designer (DD) | [ahmtberk](https://github.com/ahmtberk) |
+| AI Developer (AID) | [akif-nrl](https://github.com/akif-nrl) |
 | Client & Endpoint Developer (CED) | [Arsofuoglu](https://github.com/Arsofuoglu) |
 
 Full names are in the submitted report.
