@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block title %}Member app{% endblock %}
+{% block head %}
+<style>
+  .stage { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .phone {
+    width: 360px; height: 720px; border-radius: 36px; background: var(--road); padding: 12px;
+    box-shadow: 0 10px 30px rgba(20, 27, 36, .18);
+  }
+  .screen { height: 100%; border-radius: 26px; background: var(--bg); overflow: hidden; display: flex; flex-direction: column; }
+  .sbar { display: flex; justify-content: space-between; padding: 10px 18px 6px; font-size: 12px; color: var(--muted); }
+  .apphead { padding: 4px 18px 12px; }
+  .apphead h2 { margin: 0; font-size: 18px; }
+  .appbody { flex: 1; overflow-y: auto; padding: 0 14px 14px; display: grid; gap: 10px; align-content: start; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .tile h3 { margin: 0 0 6px; }
+  .car { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+  .car .sub { font-size: 12px; color: var(--muted); }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); background: var(--panel); }
+  .tabs button { border: 0; background: none; padding: 12px; font: 600 13px var(--f-body); color: var(--muted); cursor: pointer; }
+  .tabs button.on { color: var(--accent); }
+  .toast { margin: 0 14px 10px; padding: 9px 12px; border-radius: 10px; font-size: 13px; display: none; }
+  .toast.ok { display: block; background: var(--ins); color: var(--ins-ink); }
+  .toast.err { display: block; background: var(--err); color: var(--err-ink); }
+  .toast .code { font-family: var(--f-mono); font-weight: 700; font-size: 12px; }
+  .phone .btn { width: 100%; justify-content: center; padding: 10px; border-radius: 10px; }
+  .phone .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .phone label.f { margin-bottom: 8px; }
+  .map svg { width: 100%; height: auto; display: block; }
+  .map .zone { cursor: pointer; }
+  .map .zone circle { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
+  .map .zone.sel circle { fill: var(--accent); stroke: var(--accent); }
+  .map .zone text { font-size: 12px; fill: var(--ink); font-family: var(--f-body); }
+  .map .zone .cnt { font-size: 11px; fill: var(--muted); }
+  .map .zone.sel .cnt { fill: var(--accent); }
+  .ground { fill: var(--sunk); stroke: var(--line); }
+  .callog { font: 12px/1.5 var(--f-mono); }
+  .callog div { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .callog .s2 { color: var(--ins-ink); } .callog .s4 { color: var(--err-ink); } .callog .s5 { color: var(--err-ink); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Member app</h1><p class="muted small">A phone client that talks only to the REST API (<span class="mono">/api/…</span>), as in the 3-tier design of A1 §2.1. It never touches MySQL directly.</p></div>
+</div>
+<div class="stage">
+  <div class="phone"><div class="screen">
+    <div class="sbar"><span id="ph-time">{{ clock_now.strftime('%H:%M') }}</span><span>ShareWheel</span></div>
+    <div class="apphead"><h2 id="ph-title">Sign in</h2><div class="small muted" id="ph-sub"></div></div>
+    <div class="toast" id="toast"></div>
+    <div class="appbody" id="ph-body"></div>
+    <div class="tabs" id="ph-tabs" style="display:none">
+      <button data-tab="drive" class="on">Drive</button><button data-tab="fines">Penalties</button>
+    </div>
+  </div></div>
+
+  <div class="grid" style="gap:16px">
+    <div class="card map">
+      <h2>Zones</h2>
+      <p class="muted small" style="margin-top:-6px">Click a zone to search there. The number is parked cars / capacity (from <span class="mono">v_zone_occupancy</span>).</p>
+      <svg id="map" viewBox="0 0 640 360"></svg>
+    </div>
+    <div class="card">
+      <h2>API calls from the phone</h2>
+      <div class="callog" id="calllog"><span class="muted">No calls yet.</span></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const MEMBERS = {{ members|tojson }};
+const DEFAULT_START = {{ default_start|tojson }};
+let ZONES = [];
+const S = { member: null, tab: "drive", zone: null, start: DEFAULT_START, hours: 2, results: null };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (iso) => iso ? new Date(iso).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+const money = (v) => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " TRY";
+const toUtc = (local) => new Date(local).toISOString();
+
+async function call(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  const log = $("calllog");
+  if (log.querySelector(".muted")) log.innerHTML = "";
+  log.insertAdjacentHTML("afterbegin",
+    `<div class="s${String(r.status)[0]}">${method} ${esc(url)} → ${r.status}${data.error ? " · " + esc(data.error) : ""}</div>`);
+  window.swRefreshSql && window.swRefreshSql();
+  if (!r.ok) throw { status: r.status, ...data };
+  return data;
+}
+
+function toast(kind, html) {
+  const t = $("toast");
+  t.className = "toast " + kind;
+  t.innerHTML = html;
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => { t.className = "toast"; }, 7000);
+}
+const fail = (e) => toast("err", `<span class="code">HTTP ${e.status}</span> ${esc(e.error || "Request failed")}` +
+  (e.rule ? ` <span class="pill rule">${esc(e.rule)}</span>` : "") +
+  (e.mysql_code ? `<br><span class="code">MySQL ${e.mysql_code}</span>` : ""));
+
+// ---------- map ----------
+async function loadZones() {
+  ZONES = await call("GET", "/api/zones");
+  drawMap();
+}
+function drawMap() {
+  const svg = $("map");
+  if (!ZONES.length) { svg.innerHTML = '<text x="20" y="40" class="axis-text">No zones yet.</text>'; return; }
+  const lats = ZONES.map((z) => +z.latitude), lons = ZONES.map((z) => +z.longitude);
+  const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+  const px = (lon) => 60 + (lo1 === lo0 ? 0.5 : (lon - lo0) / (lo1 - lo0)) * 520;
+  const py = (lat) => 300 - (la1 === la0 ? 0.5 : (lat - la0) / (la1 - la0)) * 250;
+  svg.innerHTML = `<rect class="ground" x="1" y="1" width="638" height="358" rx="10"></rect>` + ZONES.map((z) => {
+    const x = px(+z.longitude), y = py(+z.latitude), sel = S.zone == z.zone_id ? " sel" : "";
+    return `<g class="zone${sel}" data-zone="${z.zone_id}">
+      <circle cx="${x}" cy="${y}" r="9"></circle>
+      <text x="${x + (x > 420 ? -14 : 14)}" y="${y + 4}" text-anchor="${x > 420 ? "end" : "start"}">${esc(z.zone_name)}</text>
+      <text class="cnt" x="${x + (x > 420 ? -14 : 14)}" y="${y + 18}" text-anchor="${x > 420 ? "end" : "start"}">${z.parked_vehicles}/${z.capacity}</text></g>`;
+  }).join("");
+  svg.querySelectorAll(".zone").forEach((g) => g.addEventListener("click", () => {
+    S.zone = +g.dataset.zone; S.results = null; drawMap();
+    if (S.member) render();
+  }));
+}
+
+// ---------- screens ----------
+async function render() {
+  $("ph-tabs").style.display = S.member ? "grid" : "none";
+  document.querySelectorAll("#ph-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab));
+  if (!S.member) return renderLogin();
+  return S.tab === "fines" ? renderFines() : renderDrive();
+}
+
+function renderLogin() {
+  $("ph-title").textContent = "Sign in";
+  $("ph-sub").textContent = "Demo: pick a member (no password).";
+  $("ph-body").innerHTML = `<div class="tile">
+    <label class="f">Member<select id="ph-member">${MEMBERS.map((m) =>
+      `<option value="${m.member_id}">${esc(m.name)}${m.status !== "ACTIVE" ? " (" + m.status + ")" : ""}</option>`).join("")}</select></label>
+    <button class="btn primary" id="ph-login">Sign in</button></div>`;
+  if (!MEMBERS.length) $("ph-body").innerHTML = '<div class="tile">No ACTIVE members yet. Add and activate one on the Members page.</div>';
+  $("ph-login") && ($("ph-login").onclick = () => {
+    S.member = MEMBERS.find((m) => m.member_id == $("ph-member").value); render();
+  });
+}
+
+async function renderDrive() {
+  $("ph-title").textContent = "Hi " + S.member.name.split(" ")[0];
+  $("ph-sub").innerHTML = `Account ${esc(S.member.status)} · <a href="#" id="ph-out">switch</a>`;
+  $("ph-out").onclick = (e) => { e.preventDefault(); S.member = null; render(); };
+  const body = $("ph-body");
+  let bookings = [];
+  try { bookings = await call("GET", `/api/members/${S.member.member_id}/bookings`); } catch (e) { return fail(e); }
+  const open = bookings.find((b) => b.status === "CONFIRMED" || b.status === "ACTIVE");
+  const last = bookings.find((b) => b.status === "COMPLETED");
+  let html = "";
+  if (open) html += bookingTile(open);
+  else html += searchTile();
+  if (!open && last && last.trip_fee != null && !last.is_paid) {
+    const key = crypto.randomUUID();
+    html += `<div class="tile"><h3>Last trip · ${esc(last.plate_no)}</h3>
+      <div class="car"><span>Trip fee</span><b>${money(last.trip_fee)}</b></div>
+      <div class="two" style="margin-top:8px"><button class="btn primary" data-pay="trip" data-id="${last.trip_id}" data-key="${key}">Pay by card</button>
+      <button class="btn" data-pay="trip" data-id="${last.trip_id}" data-key="${key}-x" data-fail="1">Declined card</button></div></div>`;
+  }
+  body.innerHTML = html;
+  wire();
+}
+
+function searchTile() {
+  const zoneOpts = ZONES.map((z) => `<option value="${z.zone_id}" ${S.zone == z.zone_id ? "selected" : ""}>${esc(z.zone_name)}</option>`).join("");
+  let res = "";
+  if (S.results) {
+    res = S.results.vehicles.length ? S.results.vehicles.map((v) => `
+      <div class="tile car"><div><b>${esc(v.brand)} ${esc(v.model)}</b><div class="sub">${esc(v.plate_no)} · ${esc(v.fuel_type.toLowerCase())} · ${v.seat_count} seats</div></div>
+        <div style="text-align:right"><b>${v.hourly_rate}</b><div class="sub">TRY / h</div></div>
+        <button class="btn primary" style="grid-column: span 2; margin-top:6px" data-book="${v.vehicle_id}">Book ${S.hours} h</button></div>`).join("")
+      : '<div class="tile muted">No free car in this zone for that time.</div>';
+  }
+  return `<div class="tile"><h3>Find a car</h3>
+    <label class="f">Zone<select id="ph-zone"><option value="">Choose…</option>${zoneOpts}</select></label>
+    <div class="two"><label class="f">Start<input type="datetime-local" id="ph-start" value="${S.start}" step="900"></label>
+    <label class="f">Hours<input type="number" id="ph-hours" value="${S.hours}" min="0.25" step="0.25"></label></div>
+    <button class="btn primary" id="ph-search">Search</button></div>${res}`;
+}
+
+function bookingTile(b) {
+  const head = `<h3>${b.status === "ACTIVE" ? "On the road" : "Booked"} · ${esc(b.brand)} ${esc(b.model)}</h3>
+    <div class="sub small muted">${esc(b.plate_no)} · ${fmt(b.start_time)} → ${fmt(b.end_time)} · ${b.booked_hourly_rate} TRY/h</div>`;
+  if (b.status === "CONFIRMED") {
+    return `<div class="tile">${head}
+      <label class="f" style="margin-top:10px">Fuel now (%)<input type="number" id="ph-fuel0" value="85" min="0" max="100"></label>
+      <div class="two"><button class="btn primary" data-start="${b.booking_id}">Unlock &amp; start</button>
+      <button class="btn danger" data-cancel="${b.booking_id}">Cancel</button></div></div>`;
+  }
+  const zoneOpts = ZONES.map((z) => `<option value="${z.zone_id}" ${z.zone_id == b.home_zone_id ? "selected" : ""}>${esc(z.zone_name)}${z.zone_id == b.home_zone_id ? " (home)" : ""}</option>`).join("");
+  return `<div class="tile">${head}
+    <div class="small muted" style="margin:6px 0 10px">Started ${fmt(b.actual_start)}</div>
+    <div class="two"><label class="f">Odometer km<input type="number" id="ph-km" placeholder="end km"></label>
+    <label class="f">Fuel (%)<input type="number" id="ph-fuel1" value="60" min="0" max="100"></label></div>
+    <label class="f">Return zone<select id="ph-ret">${zoneOpts}</select></label>
+    <button class="btn primary" data-end="${b.trip_id}">End trip &amp; lock</button></div>`;
+}
+
+async function renderFines() {
+  $("ph-title").textContent = "Penalties";
+  let d;
+  try { d = await call("GET", `/api/members/${S.member.member_id}/penalties`); } catch (e) { return fail(e); }
+  $("ph-sub").textContent = `${d.summary.unpaid_count} unpaid · ${money(d.summary.unpaid_total)}`;
+  $("ph-body").innerHTML = d.penalties.length ? d.penalties.map((p) => {
+    const key = crypto.randomUUID();
+    return `<div class="tile car"><div><b>${esc(p.penalty_type.replace(/_/g, " ").toLowerCase())}</b>
+      <div class="sub">booking #${p.booking_id} · ${p.days_open} day(s) ago</div></div><b>${money(p.amount)}</b>
+      ${p.is_paid ? '<span class="pill ok" style="grid-column: span 2; justify-self:start">PAID</span>'
+        : `<button class="btn primary" style="grid-column: span 2; margin-top:6px" data-pay="penalty" data-id="${p.penalty_id}" data-key="${key}">Pay</button>`}</div>`;
+  }).join("") : '<div class="tile muted">No penalties. Nice driving.</div>';
+  wire();
+}
+
+function wire() {
+  const q = (sel) => document.querySelectorAll("#ph-body " + sel);
+  $("ph-zone") && ($("ph-zone").onchange = (e) => { S.zone = +e.target.value || null; S.results = null; drawMap(); });
+  $("ph-search") && ($("ph-search").onclick = async () => {
+    S.start = $("ph-start").value; S.hours = +$("ph-hours").value; S.zone = +$("ph-zone").value || null;
+    if (!S.zone) return toast("err", "Choose a zone first (or click one on the map).");
+    const from = toUtc(S.start), to = new Date(new Date(S.start).getTime() + S.hours * 3600e3).toISOString();
+    try { S.results = await call("GET", `/api/zones/${S.zone}/vehicles?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`); }
+    catch (e) { S.results = null; fail(e); }
+    drawMap(); renderDrive();
+  });
+  q("[data-book]").forEach((b) => b.onclick = async () => {
+    const from = toUtc(S.start), to = new Date(new Date(S.start).getTime() + S.hours * 3600e3).toISOString();
+    try {
+      const r = await call("POST", "/api/bookings", { member_id: S.member.member_id, vehicle_id: +b.dataset.book, start_time: from, end_time: to });
+      toast("ok", `<span class="code">HTTP 201</span> Booking #${r.booking_id} confirmed.`);
+      S.results = null; loadZones();
+    } catch (e) { fail(e); }
+    renderDrive();
+  });
+  q("[data-start]").forEach((b) => b.onclick = async () => {
+    try {
+      const r = await call("POST", `/api/bookings/${b.dataset.start}/trip`, { start_fuel_pct: +$("ph-fuel0").value });
+      toast("ok", r.already_started ? "Trip was already running (EC-2)." : `<span class="code">HTTP 201</span> Car unlocked. Trip #${r.trip_id} started.`);
+    } catch (e) { fail(e); }
+    renderDrive();
+  });
+  q("[data-cancel]").forEach((b) => b.onclick = async () => {
+    try {
+      const r = await call("DELETE", `/api/bookings/${b.dataset.cancel}`);
+      toast("ok", r.penalty ? `Cancelled. Late cancellation penalty ${money(r.penalty.amount)} (BR-06).` : "Cancelled free of charge.");
+    } catch (e) { fail(e); }
+    renderDrive();
+  });
+  q("[data-end]").forEach((b) => b.onclick = async () => {
+    try {
+      const r = await call("PATCH", `/api/trips/${b.dataset.end}/end`, { end_km: $("ph-km").value || null, end_fuel_pct: +$("ph-fuel1").value, return_zone_id: +$("ph-ret").value });
+      const pen = r.penalties.map((p) => `${p.type.replace(/_/g, " ").toLowerCase()} ${money(p.amount)}`).join(", ");
+      toast(r.penalties.length ? "err" : "ok", `Trip ended. Fee ${money(r.fee.trip_fee)}.` + (pen ? ` Penalties: ${pen}.` : ""));
+      loadZones();
+    } catch (e) { fail(e); }
+    renderDrive();
+  });
+  q("[data-pay]").forEach((b) => b.onclick = async () => {
+    const body = { method: "CARD", idempotency_key: b.dataset.key, simulate_failure: !!b.dataset.fail };
+    body[b.dataset.pay === "trip" ? "trip_id" : "penalty_id"] = +b.dataset.id;
+    try {
+      const r = await call("POST", "/api/payments", body);
+      if (r.replayed) toast("ok", `Same request seen again: payment #${r.payment_id} returned, not charged twice (EC-7).`);
+      else if (r.status === "FAILED") toast("err", `Card declined. Payment #${r.payment_id} recorded as FAILED; the debt stays open (EC-5).`);
+      else toast("ok", `<span class="code">HTTP 201</span> Paid ${money(r.amount)}.`);
+    } catch (e) { fail(e); }
+    render();
+  });
+}
+
+document.querySelectorAll("#ph-tabs button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+loadZones().then(render).catch(fail);
+</script>
+{% endblock %}

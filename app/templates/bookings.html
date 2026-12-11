@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill %}
+{% block title %}Bookings{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Bookings</h1><p class="muted small">New bookings run the locked transaction of A1 Part 3.4 (BR-02 to BR-05).</p></div>
+</div>
+<div class="card">
+  <h2>New booking</h2>
+  <form method="post" action="{{ url_for('pages.booking_new') }}" class="stack">
+    <div class="fields three">
+      <label class="f">Member (ACTIVE)
+        <select name="member_id"><option value="">Choose…</option>
+          {% for m in members %}<option value="{{ m.member_id }}">{{ m.name }} (#{{ m.member_id }})</option>{% endfor %}
+        </select></label>
+      <label class="f">Vehicle (AVAILABLE)
+        <select name="vehicle_id"><option value="">Choose…</option>
+          {% for v in vehicles %}<option value="{{ v.vehicle_id }}">{{ v.zone_name }} · {{ v.plate_no }} · {{ v.brand }} {{ v.model }} · {{ v.hourly_rate }} TRY/h</option>{% endfor %}
+        </select></label>
+      <div class="fields">
+        <label class="f">Start (local time)<input type="datetime-local" name="start_time" value="{{ default_start }}" step="900"></label>
+        <label class="f">Hours<input type="number" name="hours" value="2" min="0.25" step="0.25"></label>
+      </div>
+    </div>
+    <div class="row-actions"><button class="btn primary">Book</button>
+      <span class="muted small" style="align-self:center">Rules: start 15 min – 30 days ahead, 1 – 72 hours (BR-03).</span></div>
+  </form>
+</div>
+<div class="card">
+  <div class="head" style="margin-bottom:10px">
+    <h2 style="margin:0">All bookings</h2>
+    <form method="get" class="inline">
+      <select name="status" onchange="this.form.submit()">
+        <option value="">All statuses</option>
+        {% for s in ['CONFIRMED','ACTIVE','COMPLETED','CANCELLED','NO_SHOW'] %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+  <div class="tbl-wrap">
+  {% if rows %}
+  <table>
+    <thead><tr><th>#</th><th>Member</th><th>Car</th><th>Start</th><th>End</th><th>Status</th>
+      <th class="num">Rate / h</th><th class="num">Trip fee</th><th>Paid</th><th class="num">Penalties</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><a href="{{ url_for('pages.booking_detail', booking_id=r.booking_id) }}">{{ r.booking_id }}</a></td>
+        <td>{{ r.member }}</td><td><span class="mono">{{ r.plate_no }}</span> {{ r.car }}</td>
+        <td>{{ r.start_time|lt }}</td><td>{{ r.end_time|lt('%H:%M') if r.end_time.date() == r.start_time.date() else r.end_time|lt }}</td>
+        <td>{{ pill(r.status) }}</td>
+        <td class="num">{{ r.booked_hourly_rate }}</td>
+        <td class="num">{{ r.trip_fee|money if r.trip_fee is not none else '–' }}</td>
+        <td>{% if r.trip_fee is not none %}{{ 'Yes' if r.is_paid else 'No' }}{% else %}–{% endif %}</td>
+        <td class="num">{{ r.penalties or '–' }}</td>
+        <td class="actions"><a class="btn sm" href="{{ url_for('pages.booking_detail', booking_id=r.booking_id) }}">Open</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">No bookings{{ ' with status ' ~ status if status }}.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

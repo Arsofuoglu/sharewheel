@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill, bool %}
+{% block title %}{{ ent.title }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>{{ ent.title }}</h1><p class="muted small">{{ ent.note }}</p></div>
+  <a class="btn primary" href="{{ url_for('pages.entity_new', key=key) }}">+ New {{ ent.singular }}</a>
+</div>
+<div class="card tbl-wrap" style="padding:0">
+  {% if rows %}
+  <table>
+    <thead><tr>
+      {% for col, label, fmt in ent.columns %}
+        <th class="{{ 'num' if fmt in ('money','count','pct') }}">{{ label }}</th>
+      {% endfor %}
+      <th></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'dim' if r.status in ('CLOSED','RETIRED') or r.is_active == 0 }}">
+        {% for col, label, fmt in ent.columns %}
+          {% set v = r[col] %}
+          {% if fmt == 'status' %}<td>{{ pill(v) }}</td>
+          {% elif fmt == 'money' %}<td class="num">{{ v|money if v else '–' }}</td>
+          {% elif fmt == 'count' %}<td class="num">{{ v or '–' }}</td>
+          {% elif fmt == 'pct' %}<td class="num">{{ v }} %</td>
+          {% elif fmt == 'date' %}<td>{{ v.strftime('%d.%m.%Y') }}</td>
+          {% elif fmt == 'bool' %}<td>{{ bool(v) }}</td>
+          {% elif fmt == 'enum' %}<td>{{ v.replace('_', ' ').title() }}</td>
+          {% elif fmt == 'mono' %}<td class="mono">{{ v }}</td>
+          {% elif fmt == 'zone' %}<td>{{ v }}{% if r.in_use %} <span class="pill info">on trip</span>{% elif r.away_from_home %} <span class="pill warn">away</span>{% endif %}</td>
+          {% else %}<td>{{ v }}</td>{% endif %}
+        {% endfor %}
+        <td class="actions">
+          {% set rid = r[ent.pk] %}
+          {% if key == 'members' %}
+            {% if r.status == 'PENDING' %}
+              <form method="post" action="{{ url_for('pages.member_action', member_id=rid, action='activate') }}"><button class="btn sm" title="Verify licence, check BR-01">Activate</button></form>
+            {% elif r.status == 'SUSPENDED' %}
+              <form method="post" action="{{ url_for('pages.member_action', member_id=rid, action='reinstate') }}"><button class="btn sm">Reinstate</button></form>
+            {% endif %}
+            {% if r.status != 'CLOSED' %}
+              <form method="post" action="{{ url_for('pages.member_action', member_id=rid, action='close') }}" data-confirm="Close this account?"><button class="btn sm">Close</button></form>
+            {% endif %}
+          {% elif key == 'vehicles' %}
+            {% if r.away_from_home and not r.in_use %}
+              <form method="post" action="{{ url_for('pages.vehicle_relocate', vehicle_id=rid) }}"><input type="hidden" name="zone_id" value="{{ r.home_zone_id }}"><button class="btn sm" title="Move back to {{ r.home_zone }} (BR-11)">Move home</button></form>
+            {% endif %}
+            {% if r.status != 'RETIRED' %}
+              <a class="btn sm" href="{{ url_for('pages.damage', vehicle_id=rid) }}">Damage</a>
+              <form method="post" action="{{ url_for('pages.vehicle_retire', vehicle_id=rid) }}" data-confirm="Retire this vehicle?"><button class="btn sm">Retire</button></form>
+            {% endif %}
+          {% endif %}
+          <a class="btn sm" href="{{ url_for('pages.entity_edit', key=key, row_id=rid) }}">Edit</a>
+          <form method="post" action="{{ url_for('pages.entity_delete', key=key, row_id=rid) }}" data-confirm="Delete {{ ent.singular }} #{{ rid }}? This cannot be undone."><button class="btn sm danger">Delete</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="empty" style="padding:16px">No {{ ent.title|lower }} yet.</p>
+  {% endif %}
+</div>
+<p class="muted small">{{ rows|length }} row(s) · read live from MySQL.</p>
+{% endblock %}

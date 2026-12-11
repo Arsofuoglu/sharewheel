@@ -1,0 +1,8 @@
+<form method="post" action="{{ url_for('pages.pay') }}" class="inline" style="justify-content:flex-end">
+  <input type="hidden" name="{{ target }}" value="{{ target_id }}">
+  <input type="hidden" name="idempotency_key" value="{{ (new_key or key) ~ '-' ~ target ~ target_id }}">
+  <input type="hidden" name="next" value="{{ request.path }}">
+  <select name="method" style="width:auto"><option>CARD</option><option>WALLET</option></select>
+  <label class="small muted" title="Simulate a declined card (EC-5)"><input type="checkbox" name="simulate_failure" value="1" style="width:auto"> decline</label>
+  <button class="btn sm primary">Pay</button>
+</form>

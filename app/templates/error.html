@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "_macros.html" import message %}
+{% block title %}Error{% endblock %}
+{% block content %}
+  <div class="head"><h1>Something went wrong</h1></div>
+  {{ message({'text': err.message, 'rule': err.rule, 'code': err.mysql_code, 'raw': err.mysql_message, 'status': err.status}, 'error') }}
+  <a class="btn" href="{{ url_for('pages.dashboard') }}">Back to the dashboard</a>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill %}
+{% block title %}Booking #{{ b.booking_id }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>Booking #{{ b.booking_id }} {{ pill(b.status) }}</h1>
+    <div class="steps small muted">
+      {% for s in ['CONFIRMED','ACTIVE','COMPLETED'] %}
+        <span class="{{ 'pill info' if s == b.status }}">{{ s }}</span>{% if not loop.last %}<span class="arrow">→</span>{% endif %}
+      {% endfor %}
+      <span class="muted">· or CONFIRMED → CANCELLED / NO_SHOW (BR-14)</span>
+    </div>
+  </div>
+  <a class="btn" href="{{ url_for('pages.bookings') }}">All bookings</a>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Booking</h2>
+    <dl class="kv">
+      <dt>Member</dt><dd>{{ b.member }} (#{{ b.member_id }}) {{ pill(b.member_status) }}</dd>
+      <dt>Car</dt><dd><span class="mono">{{ b.plate_no }}</span> {{ b.car }} {{ pill(b.vehicle_status) }}</dd>
+      <dt>Home zone</dt><dd>{{ b.home_zone }}</dd>
+      <dt>Booked</dt><dd>{{ b.start_time|lt }} → {{ b.end_time|lt }}</dd>
+      <dt>Rate (snapshot)</dt><dd>{{ b.booked_hourly_rate|money }} / hour</dd>
+      {% if b.cancelled_at %}<dt>Cancelled</dt><dd>{{ b.cancelled_at|lt }}</dd>{% endif %}
+    </dl>
+    {% if b.status == 'CONFIRMED' %}
+      {% set free = (b.start_time - now).total_seconds() > 3600 %}
+      <div class="row-actions" style="margin-top:14px">
+        <form method="post" action="{{ url_for('pages.booking_cancel', booking_id=b.booking_id) }}"
+              data-confirm="{{ 'Cancel free of charge?' if free else 'Less than 60 minutes to start: a LATE_CANCELLATION penalty of ' ~ b.booked_hourly_rate ~ ' TRY applies. Cancel?' }}">
+          <button class="btn danger">Cancel booking</button></form>
+        <span class="muted small" style="align-self:center">{{ 'Free until 60 min before start' if free else 'Late cancellation: 1 × hourly rate' }} (BR-06)</span>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Trip</h2>
+    {% if trip %}
+      <dl class="kv">
+        <dt>Trip</dt><dd>#{{ trip.trip_id }}</dd>
+        <dt>Started</dt><dd>{{ trip.actual_start|lt }} · {{ trip.start_km }} km · fuel {{ trip.start_fuel_pct }} %</dd>
+        {% if trip.actual_end %}
+          <dt>Ended</dt><dd>{{ trip.actual_end|lt }} · {{ trip.end_km }} km · fuel {{ trip.end_fuel_pct }} %</dd>
+          <dt>Returned to</dt><dd>{{ trip.return_zone }}{% if trip.return_zone_id != b.home_zone_id %} <span class="pill warn">not home</span>{% endif %}</dd>
+        {% endif %}
+        {% if fee %}
+          <dt>Fee (view)</dt><dd><b>{{ fee.trip_fee|money }}</b> <span class="muted small">= {{ fee.booked_blocks }} blocks × {{ fee.booked_hourly_rate }} / 4 (BR-08)</span></dd>
+          {% if fee.driven_minutes is not none %}<dt>Driven</dt><dd>{{ fee.driven_minutes }} min · {{ fee.distance_km }} km</dd>{% endif %}
+        {% endif %}
+      </dl>
+      {% if not trip.actual_end %}
+        <form method="post" action="{{ url_for('pages.trip_end', trip_id=trip.trip_id) }}" class="stack" style="margin-top:14px">
+          <div class="fields three">
+            <label class="f">End km<input type="number" name="end_km" value="{{ trip.start_km + 24 }}"></label>
+            <label class="f">Fuel %<input type="number" name="end_fuel_pct" value="60" min="0" max="100"></label>
+            <label class="f">Return zone
+              <select name="return_zone_id">{% for zid, zname in zones %}<option value="{{ zid }}" {{ 'selected' if zid == b.home_zone_id }}>{{ zname }}{{ ' (home)' if zid == b.home_zone_id }}</option>{% endfor %}</select></label>
+          </div>
+          <div class="row-actions"><button class="btn primary">End trip</button>
+            <span class="muted small" style="align-self:center">Late return, fuel under 25 % and wrong zone create penalties (BR-09/10/11).</span></div>
+        </form>
+      {% endif %}
+    {% elif b.status == 'CONFIRMED' %}
+      <p class="muted">Not started. The trip can start from 15 minutes before {{ b.start_time|lt('%H:%M') }} until 15 minutes after it (BR-07).
+        Use the clock in the top bar to move time forward.</p>
+      <form method="post" action="{{ url_for('pages.booking_start', booking_id=b.booking_id) }}" class="stack">
+        <div class="fields">
+          <label class="f">Start km <small>empty = last recorded</small><input type="number" name="start_km"></label>
+          <label class="f">Fuel %<input type="number" name="start_fuel_pct" value="85" min="0" max="100"></label>
+        </div>
+        <div class="row-actions"><button class="btn primary">Start trip (unlock car)</button></div>
+      </form>
+    {% else %}
+      <p class="muted">No trip for this booking.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Money</h2>
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Item</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% if fee and trip.actual_end %}
+      <tr><td>Trip fee (trip #{{ trip.trip_id }})</td><td class="num">{{ fee.trip_fee|money }}</td>
+        <td>{{ pill('PAID' if fee.is_paid else 'UNPAID') }}</td>
+        <td class="actions">{% if not fee.is_paid %}{% with target='trip_id', target_id=trip.trip_id %}{% include "_payform.html" %}{% endwith %}{% endif %}</td></tr>
+      {% endif %}
+      {% for p in penalties %}
+      <tr><td>{{ p.penalty_type.replace('_',' ').title() }} <span class="muted small">{{ p.note or '' }}</span></td>
+        <td class="num">{{ p.amount|money }}</td>
+        <td>{{ pill('PAID' if p.is_paid else 'UNPAID') }}{% if not p.is_paid %} <span class="muted small">{{ p.days_open }} day(s) open</span>{% endif %}</td>
+        <td class="actions">{% if not p.is_paid %}{% with target='penalty_id', target_id=p.penalty_id %}{% include "_payform.html" %}{% endwith %}{% endif %}</td></tr>
+      {% endfor %}
+      {% if not (fee and trip.actual_end) and not penalties %}<tr><td colspan="4" class="muted">Nothing to pay yet.</td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+  {% if payments %}
+  <h3 style="margin-top:16px">Payments</h3>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>#</th><th>For</th><th class="num">Amount</th><th>Method</th><th>Status</th><th>Paid at</th><th>Provider txn</th></tr></thead>
+    <tbody>{% for p in payments %}
+      <tr><td>{{ p.payment_id }}</td><td>{{ 'trip #' ~ p.trip_id if p.trip_id else 'penalty #' ~ p.penalty_id }}</td>
+        <td class="num">{{ p.amount|money }}</td><td>{{ p.method }}</td><td>{{ pill(p.status) }}</td>
+        <td>{{ p.paid_at|lt }}</td><td class="mono small">{{ p.provider_txn_id }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% if trip %}<p class="small"><a href="{{ url_for('pages.damage', vehicle_id=b.vehicle_id) }}">Report damage for this car →</a></p>{% endif %}
+{% endblock %}

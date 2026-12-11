@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import message %}
+{% block title %}{{ 'New' if creating else 'Edit' }} {{ ent.singular }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>{{ 'New ' ~ ent.singular if creating else 'Edit ' ~ ent.singular ~ ' #' ~ row_id }}</h1>
+    <p class="muted small">{{ ent.note }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('pages.entity_list', key=key) }}">Back to {{ ent.title|lower }}</a>
+</div>
+{% if error %}{{ message(error, 'error') }}{% endif %}
+<div class="card" style="max-width:760px">
+  <form method="post" class="stack" novalidate>
+    <div class="fields">
+      {% for f in fields %}
+        {% set v = values.get(f.name) %}
+        <label class="f">{{ f.label }}
+          {% if f.type == 'select' %}
+            <select name="{{ f.name }}">
+              <option value="">Choose…</option>
+              {% for ov, ol in f.options %}
+                <option value="{{ ov }}" {{ 'selected' if v is not none and v|string == ov|string }}>{{ ol }}</option>
+              {% endfor %}
+            </select>
+          {% else %}
+            <input name="{{ f.name }}" type="{{ f.type }}" value="{{ v if v is not none }}" {% if f.step %}step="{{ f.step }}"{% endif %}>
+          {% endif %}
+          {% if f.hint %}<small>{{ f.hint }}</small>{% endif %}
+        </label>
+      {% endfor %}
+    </div>
+    <div class="row-actions"><button class="btn primary">Save</button></div>
+  </form>
+</div>
+<p class="muted small">The browser does not validate these fields on purpose: every rule is checked by MySQL (NOT NULL, UNIQUE, CHECK, FOREIGN KEY) and the error code is turned into the message above.</p>
+{% endblock %}

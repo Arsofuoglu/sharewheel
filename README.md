@@ -16,8 +16,6 @@ CEN3007 Database Systems I · Fall 2026 · Squad 27 · Final Project (Lab 3)
 
 ## Setup
 
-> Work in progress. Final instructions will be added when the app is ready.
-
 ### Requirements
 - MySQL Server 8.0.16 or later and MySQL Workbench
 - Python 3.10 or later (for the app)
@@ -37,7 +35,13 @@ mysql -u root -p sharewheel < sql/02_data_seed.sql
 ```
 
 ### 2. Run the app
-See `app/README.md`.
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r app/requirements.txt
+python app/app.py
+```
+Create a `.env` file with your MySQL login first, then open http://127.0.0.1:5000. Details: `app/README.md`.
 
 ## Team
 

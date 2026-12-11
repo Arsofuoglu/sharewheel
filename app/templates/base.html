@@ -1,0 +1,55 @@
+{% from "_macros.html" import message %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ShareWheel{% endblock %} · ShareWheel</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% set nav = [('pages.dashboard','Dashboard'), ('pages.member_app','Member app'), ('pages.bookings','Bookings'),
+              ('pages.payments','Payments'), ('pages.damage','Damage'),
+              ('members','Members'), ('vehicles','Vehicles'), ('zones','Zones'), ('staff','Staff'),
+              ('pages.lab','Lab')] %}
+<header class="top">
+  <a class="brand" href="{{ url_for('pages.dashboard') }}">ShareWheel<span>staff console</span></a>
+  <nav class="nav">
+    {% for ep, label in nav %}
+      {% if ep.startswith('pages.') %}{% set href = url_for(ep) %}{% else %}{% set href = url_for('pages.entity_list', key=ep) %}{% endif %}
+      <a href="{{ href }}" class="{{ 'on' if request.path == href or (href != '/' and request.path.startswith(href + '/')) }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="clock" title="Application clock (local time). Move it forward to demo time-based rules.">
+    <b>{{ clock_now.strftime('%d.%m %H:%M') }}</b>
+    {% if clock_offset %}<span class="shift">+{{ (clock_offset // 60) ~ 'h ' if clock_offset >= 60 }}{{ clock_offset % 60 }}m</span>{% endif %}
+    <form method="post" action="{{ url_for('pages.set_clock') }}"><input type="hidden" name="minutes" value="15"><button>+15m</button></form>
+    <form method="post" action="{{ url_for('pages.set_clock') }}"><input type="hidden" name="minutes" value="60"><button>+1h</button></form>
+    {% if clock_offset %}<form method="post" action="{{ url_for('pages.set_clock') }}"><input type="hidden" name="reset" value="1"><button title="Back to real time">Reset</button></form>{% endif %}
+    <button id="toggle-sql" class="toggle-sql" type="button">Hide SQL</button>
+  </div>
+</header>
+<div class="shell">
+  <main>
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for category, m in msgs %}{{ message(m, category) }}{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <aside class="sqlpanel">
+    <header>
+      <h2>SQL sent to MySQL</h2>
+      <form method="post" action="{{ url_for('pages.clear_sql_log') }}"><button class="btn sm">Clear</button></form>
+    </header>
+    <div class="sqlkey">
+      <span class="sql lock">FOR UPDATE</span><span class="sql insert">INSERT</span>
+      <span class="sql update">UPDATE / DELETE</span><span class="sql trigger">trigger</span><span class="sql failed">error</span>
+    </div>
+    <div class="list" id="sql-list"></div>
+  </aside>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

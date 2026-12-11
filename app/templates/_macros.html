@@ -1,0 +1,20 @@
+{% macro pill(status) -%}
+  {%- set cls = {'ACTIVE':'ok','AVAILABLE':'ok','SUCCEEDED':'ok','PAID':'ok','CONFIRMED':'info','UNPAID':'warn',
+                 'PENDING':'warn','MAINTENANCE':'warn',
+                 'SUSPENDED':'bad','NO_SHOW':'bad','FAILED':'bad'}.get(status, '') -%}
+  <span class="pill {{ cls }}">{{ status }}</span>
+{%- endmacro %}
+
+{% macro rule(r) -%}{% if r %}<span class="pill rule">{{ r }}</span>{% endif %}{%- endmacro %}
+
+{% macro message(m, category) -%}
+  <div class="msg {{ 'ok' if category == 'ok' else 'error' }}">
+    <span class="ico">{{ '✓' if category == 'ok' else '!' }}</span>
+    <div>
+      {% if m.status %}<b>HTTP {{ m.status }}</b> · {% endif %}{{ m.text }} {{ rule(m.rule) }}
+      {% if m.code %}<span class="raw">MySQL {{ m.code }}: {{ m.raw }}</span>{% endif %}
+    </div>
+  </div>
+{%- endmacro %}
+
+{% macro bool(v) -%}{{ 'Yes' if v else 'No' }}{%- endmacro %}

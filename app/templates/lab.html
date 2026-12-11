@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Lab{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Lab</h1><p class="muted small">Live proofs for the defense: each button runs real SQL on MySQL. Watch the SQL panel on the right.</p></div>
+</div>
+
+<div class="card" id="errors">
+  <h2>MySQL error handling</h2>
+  <p class="muted small" style="margin-top:-6px">Each statement is meant to fail. The app shows the raw MySQL error and the message a user would see; no data changes.</p>
+  {% for code, text in errors.items() %}
+    <div class="lab-row">
+      <span class="code">{{ code }}</span>
+      <span>{{ text }}</span>
+      <form method="post" action="{{ url_for('pages.lab_error', code=code) }}"><button class="btn sm">Run</button></form>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="card" id="race">
+  <h2>Concurrency: two members book the same car at the same moment</h2>
+  <p class="muted small" style="margin-top:-6px">Two threads, two separate MySQL connections, started 0.2 s apart. Each holds its locks for 1.5 s so the overlap is visible.
+    With <span class="mono">FOR UPDATE</span> the second one waits, then sees the first booking and gets 409 (BR-02).
+    Without the lock both pass the overlap check; that run is rolled back so no bad data stays. The booking a safe run creates is deleted afterwards, so the demo can be repeated.</p>
+  {% if members|length >= 2 and vehicles %}
+  <form method="post" action="{{ url_for('pages.lab_race') }}" class="stack">
+    <div class="fields three">
+      <label class="f">Car<select name="vehicle_id">{% for v in vehicles %}<option value="{{ v.vehicle_id }}" {{ 'selected' if race_form and race_form.vehicle_id|int == v.vehicle_id }}>{{ v.plate_no }} · {{ v.car }}</option>{% endfor %}</select></label>
+      <label class="f">Member A<select name="member_a">{% for m in members %}<option value="{{ m.member_id }}" {{ 'selected' if loop.index == 1 }}>{{ m.name }}</option>{% endfor %}</select></label>
+      <label class="f">Member B<select name="member_b">{% for m in members %}<option value="{{ m.member_id }}" {{ 'selected' if loop.index == 2 }}>{{ m.name }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="fields three">
+      <label class="f">Start (local, 2 hours)<input type="datetime-local" name="start_time" value="{{ race_start }}" step="900"></label>
+      <label class="f">Mode<select name="mode">
+        <option value="safe">With SELECT … FOR UPDATE (our design)</option>
+        <option value="unsafe" {{ 'selected' if race_form and race_form.mode == 'unsafe' }}>Without locks (what goes wrong)</option></select></label>
+      <div style="align-self:end"><button class="btn primary">Run both at once</button></div>
+    </div>
+  </form>
+  {% else %}<p class="empty">Needs at least two ACTIVE members without an open booking and one AVAILABLE car.</p>{% endif %}
+
+  {% if race %}
+    <div class="race">
+      {% for side in ['A', 'B'] %}{% set r = race[side] %}
+        <div class="side {{ 'ok' if r.status == 201 else 'bad' }}">
+          <b>Member {{ side }} · HTTP {{ r.status }}</b> <span class="muted small">{{ r.seconds }} s</span><br>
+          {% if r.status == 201 %}Booking #{{ r.result.booking_id }} inserted{% if r.note %}, then rolled back by the demo{% else %} and committed (removed again after the demo){% endif %}.
+          {% else %}{{ r.error }} {% if r.rule %}<span class="pill rule">{{ r.rule }}</span>{% endif %}{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    <p class="small" style="margin-top:10px">
+      {% if race.locking %}
+        {% if race.A.status == 201 and race.B.status != 201 %}✓ Only one booking exists. B waited for A's lock ({{ race.B.seconds }} s), then its overlap check saw A's committed row.
+        {% else %}Check the result above.{% endif %}
+      {% else %}
+        {% if race.A.status == 201 and race.B.status == 201 %}✗ Both transactions passed the check and inserted: the car was promised twice. This is why the booking transaction locks the vehicle row.
+        {% else %}Check the result above.{% endif %}
+      {% endif %}
+    </p>
+  {% endif %}
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Scheduled jobs</h2>
+    <p class="muted small" style="margin-top:-6px">In production these run every few minutes. BR-07: bookings not started 15 min after start become NO_SHOW with a 2 × rate penalty. BR-13: members with 3+ unpaid penalties, or one older than 30 days, are suspended and their future bookings cancelled.</p>
+    <form method="post" action="{{ url_for('pages.lab_jobs') }}"><button class="btn primary">Run now</button></form>
+  </div>
+  <div class="card">
+    <h2>Application clock</h2>
+    <p class="muted small" style="margin-top:-6px">Time rules use the app clock, so the demo can jump forward instead of waiting. All values are stored in UTC and shown in local time.</p>
+    <div class="inline">
+      {% for m, label in [(15,'+15 min'),(60,'+1 hour'),(180,'+3 hours'),(1440,'+1 day'),(44640,'+31 days')] %}
+        <form method="post" action="{{ url_for('pages.set_clock') }}"><input type="hidden" name="minutes" value="{{ m }}"><button class="btn sm">{{ label }}</button></form>
+      {% endfor %}
+      <form method="post" action="{{ url_for('pages.set_clock') }}"><input type="hidden" name="reset" value="1"><button class="btn sm">Reset to real time</button></form>
+    </div>
+  </div>
+</div>
+{% endblock %}

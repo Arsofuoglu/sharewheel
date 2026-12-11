@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill %}
+{% block title %}Damage reports{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Damage reports</h1><p class="muted small">MODERATE or SEVERE damage fires <span class="mono">trg_damage_maintenance</span>: the car goes to MAINTENANCE and its future bookings are cancelled (BR-12).</p></div>
+</div>
+<div class="card">
+  <h2>Report damage</h2>
+  <form method="post" action="{{ url_for('pages.damage_new') }}" class="stack">
+    <div class="fields three">
+      <label class="f">Vehicle
+        <select name="vehicle_id"><option value="">Choose…</option>
+          {% for v in vehicles %}<option value="{{ v.vehicle_id }}" {{ 'selected' if v.vehicle_id == pre_vehicle }}>{{ v.plate_no }} · {{ v.car }} ({{ v.status }})</option>{% endfor %}
+        </select></label>
+      <label class="f">Severity
+        <select name="severity">{% for s in ['MINOR','MODERATE','SEVERE'] %}<option>{{ s }}</option>{% endfor %}</select></label>
+      <label class="f">Reported by staff <small>or give a trip id</small>
+        <select name="staff_id"><option value="">— none —</option>
+          {% for s in staff %}<option value="{{ s.staff_id }}">{{ s.full_name }} · {{ s.staff_role.replace('_',' ').title() }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="fields">
+      <label class="f">Description<input name="description" placeholder="e.g. rear bumper dented"></label>
+      <label class="f">Trip id <small>optional; must be a trip with this car</small><input type="number" name="trip_id"></label>
+    </div>
+    <div class="row-actions"><button class="btn primary">Save report</button></div>
+  </form>
+</div>
+<div class="card">
+  <h2>Reports</h2>
+  {% if rows %}<div class="tbl-wrap"><table>
+    <thead><tr><th>#</th><th>Car</th><th>Severity</th><th>Description</th><th>Trip</th><th>Reported</th><th>Resolved</th><th></th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr class="{{ 'dim' if r.resolved_at }}">
+        <td>{{ r.report_id }}</td><td><span class="mono">{{ r.plate_no }}</span> {{ r.car }}</td>
+        <td><span class="pill {{ 'bad' if r.severity == 'SEVERE' else 'warn' if r.severity == 'MODERATE' else '' }}">{{ r.severity }}</span></td>
+        <td style="white-space:normal">{{ r.description }}</td><td>{{ '#' ~ r.trip_id if r.trip_id else '–' }}</td>
+        <td>{{ r.reported_at|lt }}</td>
+        <td>{% if r.resolved_at %}{{ r.resolved_at|lt }} · {{ r.staff }}{% else %}<span class="pill warn">OPEN</span>{% endif %}</td>
+        <td class="actions">{% if not r.resolved_at %}
+          <form method="post" action="{{ url_for('pages.damage_resolve', report_id=r.report_id) }}" class="inline" style="justify-content:flex-end">
+            <select name="staff_id" style="width:auto">{% for s in staff %}<option value="{{ s.staff_id }}">{{ s.full_name }} · {{ s.staff_role.replace('_',' ').title() }}</option>{% endfor %}</select>
+            <button class="btn sm">Resolve</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">No damage reports.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill %}
+{% block title %}Payments{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Payments</h1><p class="muted small">The server computes every amount from the views; the client only sends what it pays for and an idempotency key (EC-7).</p></div>
+</div>
+<div class="grid g2">
+  <div class="card">
+    <h2>Unpaid trip fees</h2>
+    {% if debts_trips %}<div class="tbl-wrap"><table>
+      <thead><tr><th>Trip</th><th>Member</th><th class="num">Fee</th><th></th></tr></thead>
+      <tbody>{% for d in debts_trips %}
+        <tr><td><a href="{{ url_for('pages.booking_detail', booking_id=d.booking_id) }}">#{{ d.trip_id }}</a></td><td>{{ d.member }}</td>
+          <td class="num">{{ d.amount|money }}</td>
+          <td class="actions">{% with target='trip_id', target_id=d.trip_id %}{% include "_payform.html" %}{% endwith %}</td></tr>
+      {% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">All trip fees are paid.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Unpaid penalties</h2>
+    {% if debts_pen %}<div class="tbl-wrap"><table>
+      <thead><tr><th>#</th><th>Member</th><th>Type</th><th class="num">Amount</th><th class="num">Days</th><th></th></tr></thead>
+      <tbody>{% for d in debts_pen %}
+        <tr><td><a href="{{ url_for('pages.booking_detail', booking_id=d.booking_id) }}">{{ d.penalty_id }}</a></td><td>{{ d.member }}</td>
+          <td>{{ d.penalty_type.replace('_',' ').title() }}</td><td class="num">{{ d.amount|money }}</td>
+          <td class="num">{{ d.days_open }}</td>
+          <td class="actions">{% with target='penalty_id', target_id=d.penalty_id %}{% include "_payform.html" %}{% endwith %}</td></tr>
+      {% endfor %}</tbody></table></div>
+    {% else %}<p class="empty">No unpaid penalties.</p>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h2>Ledger (last 100)</h2>
+  {% if rows %}<div class="tbl-wrap"><table>
+    <thead><tr><th>#</th><th>For</th><th class="num">Amount</th><th>Method</th><th>Status</th><th>Created</th><th>Paid at</th><th>Idempotency key</th></tr></thead>
+    <tbody>{% for p in rows %}
+      <tr><td>{{ p.payment_id }}</td><td>{{ 'trip #' ~ p.trip_id if p.trip_id else 'penalty #' ~ p.penalty_id }}</td>
+        <td class="num">{{ p.amount|money }}</td><td>{{ p.method }}</td><td>{{ pill(p.status) }}</td>
+        <td>{{ p.created_at|lt }}</td><td>{{ p.paid_at|lt }}</td><td class="mono small">{{ p.idempotency_key[:18] }}…</td></tr>
+    {% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">No payments yet.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pill %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Dashboard</h1><p class="muted small">Every number below is computed live from the views <span class="mono">v_fleet_status</span>, <span class="mono">v_zone_occupancy</span>, <span class="mono">v_trip_fees</span> and <span class="mono">v_member_unpaid_penalties</span>.</p></div>
+  <form method="post" action="{{ url_for('pages.lab_jobs') }}"><button class="btn" title="BR-07 no-shows and BR-13 suspensions">Run scheduled jobs</button></form>
+</div>
+
+<div class="grid g4">
+  <div class="card kpi"><div class="label">Active members</div><div class="value">{{ k.members_active }}</div>
+    <div class="sub">{{ k.members_pending }} pending · {{ k.members_suspended }} suspended</div></div>
+  <div class="card kpi"><div class="label">Cars ready to book</div><div class="value">{{ k.cars_free }}</div>
+    <div class="sub">{{ k.cars_in_use }} on a trip · {{ k.cars_maintenance }} in maintenance</div></div>
+  <div class="card kpi"><div class="label">Upcoming bookings</div><div class="value">{{ k.bookings_upcoming }}</div>
+    <div class="sub">{{ k.cars_away }} car(s) parked away from home</div></div>
+  <div class="card kpi"><div class="label">Collected</div><div class="value">{{ '{:,.0f}'.format(k.revenue) }} <span class="small muted">TRY</span></div>
+    <div class="sub">{{ '{:,.0f}'.format(k.penalties_open) }} TRY in unpaid penalties</div></div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <h2>Payments collected per day, last 14 days</h2>
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Trip fees</span><span><i style="background:var(--series-2)"></i>Penalties</span></div>
+    <div class="chart">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily payments, last 14 days">
+        {% for t in chart.ticks %}
+          <line class="grid-line" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ t.y }}" y2="{{ t.y }}"></line>
+          <text class="axis-text" x="{{ chart.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ '{:,.0f}'.format(t.v) }}</text>
+        {% endfor %}
+        {% for b in chart.bars %}
+          {% for s in b.segs %}<path d="{{ s.path }}" fill="{{ s.color }}"></path>{% endfor %}
+          {% if b.show_label %}<text class="axis-text" x="{{ b.x + b.w / 2 }}" y="{{ chart.height - 6 }}" text-anchor="middle">{{ b.label }}</text>{% endif %}
+          <rect class="hit" x="{{ b.slot_x }}" y="{{ chart.top }}" width="{{ b.slot_w }}" height="{{ chart.plot_h }}" data-tip="{{ b.tip }}"></rect>
+        {% endfor %}
+      </svg>
+      <div class="tip"></div>
+    </div>
+    {% if not chart.total %}<p class="muted small">No payments in this period yet.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Zone occupancy (parked cars / capacity)</h2>
+    <div class="bars chart">
+      {% for z in zones %}
+        <div class="bar-row" data-tip="<b>{{ z.zone_name }}</b><br>{{ z.parked_vehicles }} of {{ z.capacity }} spaces used">
+          <span>{{ z.zone_name }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width: {{ [z.occupancy_pct, 100]|min }}%"></div></div>
+          <span class="num">{{ z.parked_vehicles }}/{{ z.capacity }} · {{ z.occupancy_pct }} %</span>
+        </div>
+      {% else %}<p class="empty">No zones yet.</p>{% endfor %}
+      <div class="tip"></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid g3" style="margin-top:16px">
+  <div class="card">
+    <h2>Members with unpaid penalties</h2>
+    {% if risky %}<table>
+      <thead><tr><th>Member</th><th class="num">Unpaid</th><th class="num">Oldest</th><th>Status</th></tr></thead>
+      <tbody>{% for m in risky %}
+        <tr><td>{{ m.first_name }} {{ m.last_name }}</td><td class="num">{{ m.unpaid_count }} · {{ '{:,.0f}'.format(m.unpaid_total) }}</td>
+          <td class="num">{{ m.oldest_unpaid_days }} d</td><td>{{ pill(m.status) }}</td></tr>
+      {% endfor %}</tbody></table>
+      <p class="muted small">3+ unpaid or one older than 30 days → SUSPENDED (BR-13).</p>
+    {% else %}<p class="empty">Nobody owes anything.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Cars away from home</h2>
+    {% if away %}<table>
+      <thead><tr><th>Car</th><th>Now in</th><th>Home</th><th></th></tr></thead>
+      <tbody>{% for v in away %}
+        <tr><td class="mono">{{ v.plate_no }}</td><td>{{ v.current_zone }}</td><td>{{ v.home_zone }}</td>
+          <td class="actions"><form method="post" action="{{ url_for('pages.vehicle_relocate', vehicle_id=v.vehicle_id) }}">
+            {% for zid, zname in zone_choices %}{% if zname == v.home_zone %}<input type="hidden" name="zone_id" value="{{ zid }}">{% endif %}{% endfor %}
+            <button class="btn sm">Move home</button></form></td></tr>
+      {% endfor %}</tbody></table>
+    {% else %}<p class="empty">Every car is in its home zone.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Latest trips</h2>
+    {% if trips %}<table>
+      <thead><tr><th>Trip</th><th>Car</th><th class="num">Fee</th><th>Paid</th></tr></thead>
+      <tbody>{% for t in trips %}
+        <tr><td><a href="{{ url_for('pages.booking_detail', booking_id=t.booking_id) }}">#{{ t.trip_id }}</a></td>
+          <td class="mono">{{ t.plate_no }}</td><td class="num">{{ '{:,.0f}'.format(t.trip_fee) }}</td>
+          <td>{% if not t.actual_end %}<span class="pill info">driving</span>{% else %}{{ 'Yes' if t.is_paid else 'No' }}{% endif %}</td></tr>
+      {% endfor %}</tbody></table>
+    {% else %}<p class="empty">No trips yet.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}
