@@ -24,7 +24,7 @@
       <dt>Home zone</dt><dd>{{ b.home_zone }}</dd>
       <dt>Booked</dt><dd>{{ b.start_time|lt }} → {{ b.end_time|lt }}</dd>
       <dt>Rate (snapshot)</dt><dd>{{ b.booked_hourly_rate|money }} / hour</dd>
-      {% if b.cancelled_at %}<dt>Cancelled</dt><dd>{{ b.cancelled_at|lt }}</dd>{% endif %}
+      {% if b.cancelled_at %}<dt>Cancelled</dt><dd>{{ b.cancelled_at|lt }} · {{ b.cancel_reason|replace('_', ' ')|lower }}</dd>{% endif %}
     </dl>
     {% if b.status == 'CONFIRMED' %}
       {% set free = (b.start_time - now).total_seconds() > 3600 %}

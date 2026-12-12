@@ -77,22 +77,22 @@ def register_member(data):
 
 def activate_member(member_id):
     """PATCH /members/{id}/activate: read, compute, check BR-01, then update."""
-    today = clock.now().date()
     with transaction() as cur:
-        cur.execute("SELECT member_id, status, birth_date, license_issue_date "
+        cur.execute("SELECT member_id, status, birth_date, license_issue_date, UTC_DATE() AS activation_date "
                     "FROM Members WHERE member_id = %s FOR UPDATE", (member_id,))
         m = cur.fetchone()
         if not m:
             raise ApiError(404, "Member not found.")
         if m["status"] != "PENDING":
             raise ApiError(409, f"Only a PENDING account can be activated (this one is {m['status']}).")
-        age = _years_between(m["birth_date"], today)
-        licence = _years_between(m["license_issue_date"], today)
+        age = _years_between(m["birth_date"], m["activation_date"])
+        licence = _years_between(m["license_issue_date"], m["activation_date"])
         if age < MIN_AGE_YEARS or licence < MIN_LICENCE_YEARS:
             raise ApiError(422, f"Not eligible: age {age} (min {MIN_AGE_YEARS}), licence held "
                                 f"{licence} years (min {MIN_LICENCE_YEARS}). The account stays PENDING.",
                            rule="BR-01")
-        cur.execute("UPDATE Members SET status = 'ACTIVE' WHERE member_id = %s", (member_id,))
+        cur.execute("UPDATE Members SET status = 'ACTIVE', activated_at = UTC_TIMESTAMP() "
+                    "WHERE member_id = %s", (member_id,))
     return {"member_id": member_id, "status": "ACTIVE", "age": age, "licence_years": licence}
 
 
@@ -172,7 +172,7 @@ def create_booking(member_id, vehicle_id, start, end, conn=None, pause=0.0, lock
     vehicle_id = _int(vehicle_id, "vehicle_id")
     _check_window(start, end)
     lock = " FOR UPDATE" if locking else ""
-    for attempt in range(1, LOCK_RETRIES + 1):
+    for attempt in range(1, LOCK_RETRIES + 2):   # first try + 3 retries
         try:
             with transaction(conn, isolation="READ COMMITTED") as cur:
                 # 1. Lock parent rows in a fixed order: member first, then vehicle
@@ -215,7 +215,7 @@ def create_booking(member_id, vehicle_id, start, end, conn=None, pause=0.0, lock
                     "start_time": start, "end_time": end, "booked_hourly_rate": v["hourly_rate"],
                     "status": "CONFIRMED", "attempts": attempt}
         except pymysql.err.OperationalError as e:
-            if e.args[0] in (1213, 1205) and attempt < LOCK_RETRIES:
+            if e.args[0] in (1213, 1205) and attempt <= LOCK_RETRIES:
                 continue
             raise
 
@@ -226,7 +226,7 @@ class _DemoRollback(Exception):
 
 
 def cancel_booking(booking_id):
-    """DELETE /bookings/{id}: free up to 60 min before start, otherwise a penalty (BR-06)."""
+    """Handle a member cancellation request and apply BR-06 when it is late."""
     now = clock.now()
     with transaction() as cur:
         cur.execute("SELECT booking_id, status, start_time, booked_hourly_rate "
@@ -237,6 +237,8 @@ def cancel_booking(booking_id):
         if b["status"] != "CONFIRMED":
             raise ApiError(409, f"Only a CONFIRMED booking can be cancelled (this one is {b['status']}).",
                            rule="BR-14")
+        cur.execute("UPDATE Bookings SET status = 'CANCELLED', cancelled_at = %s, cancel_reason = 'MEMBER' "
+                    "WHERE booking_id = %s", (now, booking_id))
         penalty = None
         if now > b["start_time"] - FREE_CANCEL:
             minutes = int((b["start_time"] - now).total_seconds() // 60)
@@ -245,8 +247,6 @@ def cancel_booking(booking_id):
                         "VALUES (%s, 'LATE_CANCELLATION', %s, %s, %s)",
                         (booking_id, amount, now, f"Cancelled {minutes} min before start"))
             penalty = {"penalty_id": cur.lastrowid, "type": "LATE_CANCELLATION", "amount": amount}
-        cur.execute("UPDATE Bookings SET status = 'CANCELLED', cancelled_at = %s WHERE booking_id = %s",
-                    (now, booking_id))
     return {"booking_id": booking_id, "status": "CANCELLED", "penalty": penalty}
 
 
@@ -429,7 +429,7 @@ def report_damage(vehicle_id, severity, description, trip_id=None, staff_id=None
         cur.execute("SELECT status FROM Vehicles WHERE vehicle_id = %s", (vehicle_id,))
         vstatus = cur.fetchone()["status"]
         cur.execute("SELECT COUNT(*) AS n FROM Bookings WHERE vehicle_id = %s AND status = 'CANCELLED' "
-                    "AND cancelled_at = %s", (vehicle_id, now))
+                    "AND cancelled_at = %s AND cancel_reason = 'VEHICLE_UNAVAILABLE'", (vehicle_id, now))
         cancelled = cur.fetchone()["n"]
     if severity in ("MODERATE", "SEVERE"):
         note(f"trigger trg_damage_maintenance: vehicle {vehicle_id} -> {vstatus}, "
@@ -442,30 +442,38 @@ def resolve_damage(report_id, staff_id):
     """PATCH /damage-reports/{id}/resolve: only an active TECHNICIAN (BR-12)."""
     staff_id = _int(staff_id, "staff_id")
     now = clock.now()
-    with transaction() as cur:
+    with transaction(isolation="READ COMMITTED") as cur:
         cur.execute("SELECT staff_role, is_active FROM Staff WHERE staff_id = %s", (staff_id,))
         s = cur.fetchone()
         if not s:
             raise ApiError(404, "Staff member not found.")
         if s["staff_role"] != "TECHNICIAN" or not s["is_active"]:
             raise ApiError(403, "Only an active technician can resolve a damage report.", rule="BR-12")
-        cur.execute("SELECT report_id, vehicle_id, resolved_at FROM DamageReports "
-                    "WHERE report_id = %s FOR UPDATE", (report_id,))
+        cur.execute("SELECT vehicle_id FROM DamageReports WHERE report_id = %s", (report_id,))
         r = cur.fetchone()
         if not r:
             raise ApiError(404, "Damage report not found.")
-        if r["resolved_at"] is not None:
+        vehicle_id = r["vehicle_id"]
+        # Match report_damage's lock order before the resolution trigger runs.
+        cur.execute("SELECT status FROM Vehicles WHERE vehicle_id = %s FOR UPDATE", (vehicle_id,))
+        previous_status = cur.fetchone()["status"]
+        cur.execute("SELECT resolved_at FROM DamageReports WHERE report_id = %s AND vehicle_id = %s FOR UPDATE",
+                    (report_id, vehicle_id))
+        report = cur.fetchone()
+        if not report:
+            raise ApiError(404, "Damage report not found for this vehicle.")
+        if report["resolved_at"] is not None:
             raise ApiError(409, "This report is already resolved.")
         cur.execute("UPDATE DamageReports SET resolved_at = %s, staff_id = %s WHERE report_id = %s",
                     (now, staff_id, report_id))
         cur.execute("SELECT COUNT(*) AS n FROM DamageReports WHERE vehicle_id = %s AND resolved_at IS NULL",
-                    (r["vehicle_id"],))
+                    (vehicle_id,))
         still_open = cur.fetchone()["n"]
-        released = False
-        if still_open == 0:
-            released = bool(cur.execute("UPDATE Vehicles SET status = 'AVAILABLE' "
-                                        "WHERE vehicle_id = %s AND status = 'MAINTENANCE'", (r["vehicle_id"],)))
-    return {"report_id": report_id, "vehicle_id": r["vehicle_id"], "open_reports_left": still_open,
+        cur.execute("SELECT status FROM Vehicles WHERE vehicle_id = %s", (vehicle_id,))
+        released = previous_status == "MAINTENANCE" and cur.fetchone()["status"] == "AVAILABLE"
+    if released:
+        note(f"trigger trg_damage_release: vehicle {vehicle_id} -> AVAILABLE (BR-12)")
+    return {"report_id": report_id, "vehicle_id": vehicle_id, "open_reports_left": still_open,
             "vehicle_released": released}
 
 
@@ -517,7 +525,8 @@ def run_scheduled_jobs():
                     "HAVING unpaid >= %s OR oldest > %s", (now, SUSPEND_COUNT, SUSPEND_DAYS))
         for m in cur.fetchall():
             cur.execute("UPDATE Members SET status = 'SUSPENDED' WHERE member_id = %s", (m["member_id"],))
-            n = cur.execute("UPDATE Bookings SET status = 'CANCELLED', cancelled_at = %s "
+            n = cur.execute("UPDATE Bookings SET status = 'CANCELLED', cancelled_at = %s, "
+                            "cancel_reason = 'MEMBER_SUSPENDED' "
                             "WHERE member_id = %s AND status = 'CONFIRMED' AND start_time > %s",
                             (now, m["member_id"], now))
             suspended.append({"member_id": m["member_id"], "unpaid": m["unpaid"],

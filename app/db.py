@@ -219,6 +219,8 @@ CHILD_MESSAGES = {
 
 CHECK_MESSAGES = {
     "chk_member_license_after_birth": ("The licence issue date must be after the birth date.", "BR-01"),
+    "chk_member_activation_eligible": ("At activation, the member must be 21 or older and have held a licence for at least 2 years.", "BR-01"),
+    "chk_member_activation_required": ("Active and suspended members need an activation time.", "BR-01"),
     "chk_zone_lat": ("Latitude must be between -90 and 90.", None),
     "chk_zone_lon": ("Longitude must be between -180 and 180.", None),
     "chk_zone_capacity": ("Capacity must be greater than 0.", None),
@@ -227,7 +229,7 @@ CHECK_MESSAGES = {
     "chk_vehicle_rate": ("Hourly rate must be greater than 0.", None),
     "chk_book_duration": ("A booking must last at least 1 hour and at most 72 hours.", "BR-03"),
     "chk_book_rate": ("The booked rate must be greater than 0.", None),
-    "chk_book_cancel": ("Only a cancelled booking can have a cancellation time.", None),
+    "chk_book_cancel": ("A cancelled booking needs a cancellation time and reason. Other bookings cannot have either.", "BR-06"),
     "chk_trip_end_after_start": ("A trip must end after it started.", None),
     "chk_trip_km": ("The end odometer reading cannot be lower than the start reading.", None),
     "chk_trip_start_fuel": ("Fuel level must be between 0 and 100.", None),

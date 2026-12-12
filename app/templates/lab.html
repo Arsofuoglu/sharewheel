@@ -51,7 +51,7 @@
     </div>
     <p class="small" style="margin-top:10px">
       {% if race.locking %}
-        {% if race.A.status == 201 and race.B.status != 201 %}✓ Only one booking exists. B waited for A's lock ({{ race.B.seconds }} s), then its overlap check saw A's committed row.
+        {% if race.A.status == 201 and race.B.status != 201 %}✓ Only one booking exists. B waited until A committed, then its overlap check saw A's row ({{ race.B.seconds }} s in total; the wait itself is the time of B's second FOR UPDATE in the SQL panel).
         {% else %}Check the result above.{% endif %}
       {% else %}
         {% if race.A.status == 201 and race.B.status == 201 %}✗ Both transactions passed the check and inserted: the car was promised twice. This is why the booking transaction locks the vehicle row.
