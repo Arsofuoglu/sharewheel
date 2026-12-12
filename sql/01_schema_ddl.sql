@@ -4,8 +4,8 @@
 -- Target: MySQL 8.0.16+ (InnoDB, CHECK constraints enforced), utf8mb4.
 --
 -- Based on the revised Assignment 1 schema. Owner: DD (ahmtberk).
--- DD review: verified on MySQL 8.4.13 (9 tables, 5 triggers, 5 views).
--- Re-ran the full script and checked constraints, triggers and BR-08 billing.
+-- DD review: verified on MySQL 8.4.13 (9 tables, 6 triggers, 5 views).
+-- Re-ran the full script and tested constraints, BR-08 billing and BR-12 damage resolution.
 --
 -- Run: MySQL Workbench > File > Open SQL Script > Execute (lightning icon)
 --   or: mysql -u root -p < sql/01_schema_ddl.sql
@@ -42,10 +42,15 @@ CREATE TABLE Members (
   status             ENUM('PENDING','ACTIVE','SUSPENDED','CLOSED')
                      NOT NULL DEFAULT 'PENDING',
   created_at         TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  activated_at       DATETIME     NULL,                -- first activation in UTC
   CONSTRAINT uq_member_email   UNIQUE (email),
   CONSTRAINT uq_member_phone   UNIQUE (phone),
   CONSTRAINT uq_member_license UNIQUE (license_no),
-  CONSTRAINT chk_member_license_after_birth CHECK (license_issue_date > birth_date)
+  CONSTRAINT chk_member_license_after_birth CHECK (license_issue_date > birth_date),
+  CONSTRAINT chk_member_activation_eligible CHECK (
+    activated_at IS NULL OR (activated_at >= birth_date + INTERVAL 21 YEAR
+                            AND activated_at >= license_issue_date + INTERVAL 2 YEAR)),
+  CONSTRAINT chk_member_activation_required CHECK (status IN ('PENDING','CLOSED') OR activated_at IS NOT NULL)
 ) ENGINE = InnoDB;
 
 -- 2. ParkingZones -------------------------------------------------------
@@ -111,6 +116,7 @@ CREATE TABLE Bookings (
                      NOT NULL DEFAULT 'CONFIRMED',
   created_at         TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   cancelled_at       DATETIME     NULL,
+  cancel_reason      ENUM('MEMBER','VEHICLE_UNAVAILABLE','MEMBER_SUSPENDED','OPERATOR') NULL,
   CONSTRAINT fk_book_member  FOREIGN KEY (member_id)
     REFERENCES Members(member_id)   ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_book_vehicle FOREIGN KEY (vehicle_id)
@@ -118,7 +124,9 @@ CREATE TABLE Bookings (
   CONSTRAINT chk_book_duration CHECK (end_time >= start_time + INTERVAL 1 HOUR
                                   AND end_time <= start_time + INTERVAL 72 HOUR),  -- BR-03
   CONSTRAINT chk_book_rate     CHECK (booked_hourly_rate > 0),
-  CONSTRAINT chk_book_cancel   CHECK (cancelled_at IS NULL OR status = 'CANCELLED'),
+  CONSTRAINT chk_book_cancel CHECK (
+    (status = 'CANCELLED' AND cancelled_at IS NOT NULL AND cancel_reason IS NOT NULL)
+    OR (status <> 'CANCELLED' AND cancelled_at IS NULL AND cancel_reason IS NULL)),
   INDEX idx_book_vehicle_time  (vehicle_id, start_time, end_time),               -- BR-02 overlap check
   INDEX idx_book_member_status (member_id, status)                               -- BR-04
 ) ENGINE = InnoDB;
@@ -154,7 +162,7 @@ CREATE TABLE Penalties (
   penalty_id   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   booking_id   INT UNSIGNED  NOT NULL,                -- member reached via booking (3NF)
   penalty_type ENUM('LATE_CANCELLATION','NO_SHOW','LATE_RETURN',
-                    'LOW_FUEL','WRONG_ZONE','DAMAGE') NOT NULL,
+                    'LOW_FUEL','WRONG_ZONE') NOT NULL,
   amount       DECIMAL(10,2) NOT NULL,                -- legal snapshot at issue time
   issued_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   note         VARCHAR(255)  NULL,
@@ -180,7 +188,8 @@ CREATE TABLE DamageReports (
   CONSTRAINT fk_damage_staff FOREIGN KEY (staff_id) REFERENCES Staff(staff_id),  -- no clause: used in CHECK
   CONSTRAINT chk_damage_resolved_after CHECK (resolved_at IS NULL OR resolved_at > reported_at),
   CONSTRAINT chk_damage_reporter_known CHECK (trip_id IS NOT NULL OR staff_id IS NOT NULL),
-  CONSTRAINT chk_damage_resolver_known CHECK (resolved_at IS NULL OR staff_id IS NOT NULL)
+  CONSTRAINT chk_damage_resolver_known CHECK (resolved_at IS NULL OR staff_id IS NOT NULL),
+  INDEX idx_damage_vehicle_resolution (vehicle_id, resolved_at)
 ) ENGINE = InnoDB;
 
 -- 9. Payments (trip XOR penalty) ----------------------------------------
@@ -227,8 +236,8 @@ BEGIN
   END IF;
 END$$
 
--- A damage report's trip must have been made with the same vehicle
--- (MySQL needs one trigger per event, so INSERT and UPDATE are separate)
+-- BR-12: the trip must match the vehicle and a resolution requires an active technician.
+-- Validate closed historical reports on insert and validate new resolutions on update.
 CREATE TRIGGER trg_damage_trip_vehicle_ins
 BEFORE INSERT ON DamageReports
 FOR EACH ROW
@@ -238,6 +247,13 @@ BEGIN
         WHERE t.trip_id = NEW.trip_id) THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'trg_damage_trip_vehicle: the trip was made with a different vehicle';
+  END IF;
+  IF NEW.resolved_at IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM Staff
+        WHERE staff_id = NEW.staff_id AND staff_role = 'TECHNICIAN' AND is_active = TRUE
+        FOR SHARE) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Only an active technician can resolve a damage report (BR-12)';
   END IF;
 END$$
 
@@ -251,6 +267,15 @@ BEGIN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'trg_damage_trip_vehicle: the trip was made with a different vehicle';
   END IF;
+  IF NEW.resolved_at IS NOT NULL
+     AND (NOT (NEW.resolved_at <=> OLD.resolved_at) OR NOT (NEW.staff_id <=> OLD.staff_id))
+     AND NOT EXISTS (
+       SELECT 1 FROM Staff
+        WHERE staff_id = NEW.staff_id AND staff_role = 'TECHNICIAN' AND is_active = TRUE
+        FOR SHARE) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Only an active technician can resolve a damage report (BR-12)';
+  END IF;
 END$$
 
 -- BR-12: MODERATE/SEVERE damage -> MAINTENANCE + cancel future CONFIRMED bookings
@@ -258,12 +283,28 @@ CREATE TRIGGER trg_damage_maintenance
 AFTER INSERT ON DamageReports
 FOR EACH ROW
 BEGIN
-  IF NEW.severity IN ('MODERATE','SEVERE') THEN
+  IF NEW.resolved_at IS NULL AND NEW.severity IN ('MODERATE','SEVERE') THEN
     UPDATE Vehicles SET status = 'MAINTENANCE'
      WHERE vehicle_id = NEW.vehicle_id AND status = 'AVAILABLE';
-    UPDATE Bookings SET status = 'CANCELLED', cancelled_at = NEW.reported_at
+    UPDATE Bookings SET status = 'CANCELLED', cancelled_at = NEW.reported_at,
+                        cancel_reason = 'VEHICLE_UNAVAILABLE'
      WHERE vehicle_id = NEW.vehicle_id AND status = 'CONFIRMED'
        AND start_time > NEW.reported_at;
+  END IF;
+END$$
+
+-- BR-12: release a maintenance vehicle only after its last open damage report closes.
+CREATE TRIGGER trg_damage_release
+AFTER UPDATE ON DamageReports
+FOR EACH ROW
+BEGIN
+  IF OLD.resolved_at IS NULL AND NEW.resolved_at IS NOT NULL THEN
+    UPDATE Vehicles SET status = 'AVAILABLE'
+     WHERE vehicle_id = NEW.vehicle_id AND status = 'MAINTENANCE'
+       AND NOT EXISTS (
+         SELECT 1 FROM DamageReports
+          WHERE vehicle_id = NEW.vehicle_id AND resolved_at IS NULL
+          FOR SHARE);
   END IF;
 END$$
 
