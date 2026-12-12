@@ -88,12 +88,15 @@ main { padding: 24px 28px 48px; min-width: 0; }
 
 /* ---------- tables ---------- */
 .tbl-wrap { overflow-x: auto; }
+.tbl-wrap th, .tbl-wrap td { padding-left: 6px; padding-right: 6px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--sunk); }
 tr:last-child td { border-bottom: 0; }
+td.wrap { white-space: normal; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.actions { text-align: right; }
+.tbl-wrap td.actions { position: sticky; right: 0; background: var(--panel); }  /* buttons stay visible when the table scrolls */
 td.actions form { display: inline; margin: 0; }
 tr.dim td { color: var(--muted); }
 

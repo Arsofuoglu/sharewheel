@@ -108,19 +108,41 @@ async function loadZones() {
   ZONES = await call("GET", "/api/zones");
   drawMap();
 }
+// Give each zone the label side (right, left, above, below) that overlaps least with other zones
+function placeLabels(pts, names) {
+  const taken = pts.map((p) => [p.x - 12, p.y - 12, p.x + 12, p.y + 12]);      // the circles
+  const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  return pts.map((p, i) => {
+    const w = names[i].length * 6.2;
+    const options = [
+      { x: p.x + 14, y: p.y + 4, anchor: "start", left: p.x + 14 }, { x: p.x - 14, y: p.y + 4, anchor: "end", left: p.x - 14 - w },
+      { x: p.x, y: p.y - 30, anchor: "middle", left: p.x - w / 2 }, { x: p.x, y: p.y + 26, anchor: "middle", left: p.x - w / 2 },
+    ].map((o) => {
+      const box = [o.left, o.y - 11, o.left + w, o.y + 17];
+      const outside = Math.max(0, 4 - box[0]) + Math.max(0, box[2] - 636) + Math.max(0, 4 - box[1]) + Math.max(0, box[3] - 356);
+      return { ...o, box, cost: outside * 50 + taken.reduce((s, t) => s + overlap(box, t), 0) };
+    });
+    const best = options.reduce((a, b) => (b.cost < a.cost ? b : a));
+    taken.push(best.box);
+    return best;
+  });
+}
+
 function drawMap() {
   const svg = $("map");
   if (!ZONES.length) { svg.innerHTML = '<text x="20" y="40" class="axis-text">No zones yet.</text>'; return; }
   const lats = ZONES.map((z) => +z.latitude), lons = ZONES.map((z) => +z.longitude);
   const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
-  const px = (lon) => 60 + (lo1 === lo0 ? 0.5 : (lon - lo0) / (lo1 - lo0)) * 520;
-  const py = (lat) => 300 - (la1 === la0 ? 0.5 : (lat - la0) / (la1 - la0)) * 250;
-  svg.innerHTML = `<rect class="ground" x="1" y="1" width="638" height="358" rx="10"></rect>` + ZONES.map((z) => {
-    const x = px(+z.longitude), y = py(+z.latitude), sel = S.zone == z.zone_id ? " sel" : "";
+  const px = (lon) => 68 + (lo1 === lo0 ? 0.5 : (lon - lo0) / (lo1 - lo0)) * 396;   // free space on the right for labels
+  const py = (lat) => 315 - (la1 === la0 ? 0.5 : (lat - la0) / (la1 - la0)) * 280;
+  const pts = ZONES.map((z) => ({ x: px(+z.longitude), y: py(+z.latitude) }));
+  const labels = placeLabels(pts, ZONES.map((z) => z.zone_name));
+  svg.innerHTML = `<rect class="ground" x="1" y="1" width="638" height="358" rx="10"></rect>` + ZONES.map((z, i) => {
+    const { x, y } = pts[i], l = labels[i], sel = S.zone == z.zone_id ? " sel" : "";
     return `<g class="zone${sel}" data-zone="${z.zone_id}">
       <circle cx="${x}" cy="${y}" r="9"></circle>
-      <text x="${x + (x > 420 ? -14 : 14)}" y="${y + 4}" text-anchor="${x > 420 ? "end" : "start"}">${esc(z.zone_name)}</text>
-      <text class="cnt" x="${x + (x > 420 ? -14 : 14)}" y="${y + 18}" text-anchor="${x > 420 ? "end" : "start"}">${z.parked_vehicles}/${z.capacity}</text></g>`;
+      <text x="${l.x}" y="${l.y}" text-anchor="${l.anchor}">${esc(z.zone_name)}</text>
+      <text class="cnt" x="${l.x}" y="${l.y + 14}" text-anchor="${l.anchor}">${z.parked_vehicles}/${z.capacity}</text></g>`;
   }).join("");
   svg.querySelectorAll(".zone").forEach((g) => g.addEventListener("click", () => {
     S.zone = +g.dataset.zone; S.results = null; drawMap();

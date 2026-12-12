@@ -402,18 +402,19 @@ def dashboard():
         "       (SELECT COALESCE(SUM(amount), 0) FROM Payments WHERE status = 'SUCCEEDED') AS revenue, "
         "       (SELECT COALESCE(SUM(unpaid_total), 0) FROM v_member_unpaid_penalties) AS penalties_open")
     zones = query("SELECT * FROM v_zone_occupancy ORDER BY occupancy_pct DESC, zone_name")
-    since = (now - dt.timedelta(days=13)).date()
-    pay_rows = query("SELECT DATE(paid_at) AS d, "
+    this_week = now.date() - dt.timedelta(days=now.weekday())         # Monday
+    since = this_week - dt.timedelta(weeks=13)
+    pay_rows = query("SELECT DATE(paid_at) - INTERVAL WEEKDAY(paid_at) DAY AS week_start, "
                      "SUM(CASE WHEN trip_id IS NOT NULL THEN amount ELSE 0 END) AS trips, "
                      "SUM(CASE WHEN penalty_id IS NOT NULL THEN amount ELSE 0 END) AS penalties "
-                     "FROM Payments WHERE status = 'SUCCEEDED' AND paid_at >= %s GROUP BY DATE(paid_at)", (since,))
-    by_day = {r["d"]: r for r in pay_rows}
-    days = []
+                     "FROM Payments WHERE status = 'SUCCEEDED' AND paid_at >= %s GROUP BY week_start", (since,))
+    by_week = {r["week_start"]: r for r in pay_rows}
+    weeks = []
     for i in range(14):
-        d = since + dt.timedelta(days=i)
-        r = by_day.get(d, {})
-        days.append({"d": d, "trips": float(r.get("trips") or 0), "penalties": float(r.get("penalties") or 0)})
-    chart = _revenue_chart(days)
+        d = since + dt.timedelta(weeks=i)
+        r = by_week.get(d, {})
+        weeks.append({"d": d, "trips": float(r.get("trips") or 0), "penalties": float(r.get("penalties") or 0)})
+    chart = _revenue_chart(weeks)
     risky = query("SELECT * FROM v_member_unpaid_penalties WHERE unpaid_count > 0 "
                   "ORDER BY unpaid_count DESC, oldest_unpaid_days DESC LIMIT 8")
     away = query("SELECT * FROM v_fleet_status WHERE away_from_home = 1 AND in_use = 0 ORDER BY vehicle_id LIMIT 8")
@@ -421,7 +422,7 @@ def dashboard():
                   "FROM v_trip_fees f JOIN Trips t ON t.trip_id = f.trip_id "
                   "JOIN Vehicles v ON v.vehicle_id = f.vehicle_id JOIN Members m ON m.member_id = f.member_id "
                   "ORDER BY t.actual_start DESC LIMIT 8")
-    return render_template("dashboard.html", k=k, zones=zones, days=days, chart=chart, risky=risky, away=away,
+    return render_template("dashboard.html", k=k, zones=zones, chart=chart, risky=risky, away=away,
                            trips=trips, zone_choices=zone_options())
 
 
@@ -442,15 +443,15 @@ def _top_rounded(x, y, w, h, r=4):
             f"L{x + w - r:.1f},{y:.1f} Q{x + w:.1f},{y:.1f} {x + w:.1f},{y + r:.1f} L{x + w:.1f},{y + h:.1f} Z")
 
 
-def _revenue_chart(days, width=640, height=210, left=56, bottom=26, top=8):
-    """Stacked daily bars (trip fees, penalties) as SVG geometry; one shared y-axis."""
+def _revenue_chart(weeks, width=640, height=210, left=56, bottom=26, top=8):
+    """Stacked weekly bars (trip fees, penalties) as SVG geometry; one shared y-axis."""
     plot_h = height - bottom - top
-    top_val = _nice_ceiling(max((d["trips"] + d["penalties"]) for d in days))
+    top_val = _nice_ceiling(max((d["trips"] + d["penalties"]) for d in weeks))
     ticks = [{"v": top_val * i / 4, "y": top + plot_h - plot_h * i / 4} for i in range(5)]
-    slot = (width - left) / len(days)
+    slot = (width - left) / len(weeks)
     bw = min(28, slot * 0.6)
     bars = []
-    for i, d in enumerate(days):
+    for i, d in enumerate(weeks):
         x = left + slot * i + (slot - bw) / 2
         base = top + plot_h
         segs = []
@@ -464,11 +465,11 @@ def _revenue_chart(days, width=640, height=210, left=56, bottom=26, top=8):
             segs.append({"color": color, "path": _top_rounded(x, y, bw, max(h - gap, 0.5), 4 if is_top else 0)})
             base = y
         bars.append({"x": x, "w": bw, "slot_x": left + slot * i, "slot_w": slot, "segs": segs,
-                     "label": d["d"].strftime("%d.%m"), "show_label": i % 2 == len(days) % 2 or i == len(days) - 1,
-                     "tip": f"<b>{d['d'].strftime('%d.%m.%Y')}</b><br>Trip fees {d['trips']:,.2f} TRY"
+                     "label": d["d"].strftime("%d.%m"), "show_label": i % 2 == len(weeks) % 2 or i == len(weeks) - 1,
+                     "tip": f"<b>Week of {d['d'].strftime('%d.%m.%Y')}</b><br>Trip fees {d['trips']:,.2f} TRY"
                             f"<br>Penalties {d['penalties']:,.2f} TRY"})
     return {"width": width, "height": height, "left": left, "top": top, "plot_h": plot_h,
-            "ticks": ticks, "bars": bars, "total": sum(d["trips"] + d["penalties"] for d in days)}
+            "ticks": ticks, "bars": bars, "total": sum(d["trips"] + d["penalties"] for d in weeks)}
 
 
 # ---------------------------------------------------------------------------

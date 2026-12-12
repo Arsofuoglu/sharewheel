@@ -20,10 +20,10 @@
 
 <div class="grid g2" style="margin-top:16px">
   <div class="card">
-    <h2>Payments collected per day, last 14 days</h2>
+    <h2>Payments collected per week, last 14 weeks</h2>
     <div class="legend"><span><i style="background:var(--series-1)"></i>Trip fees</span><span><i style="background:var(--series-2)"></i>Penalties</span></div>
     <div class="chart">
-      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Daily payments, last 14 days">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Weekly payments, last 14 weeks">
         {% for t in chart.ticks %}
           <line class="grid-line" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ t.y }}" y2="{{ t.y }}"></line>
           <text class="axis-text" x="{{ chart.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ '{:,.0f}'.format(t.v) }}</text>
@@ -70,7 +70,7 @@
     {% if away %}<table>
       <thead><tr><th>Car</th><th>Now in</th><th></th></tr></thead>
       <tbody>{% for v in away %}
-        <tr><td class="mono">{{ v.plate_no }}</td><td>{{ v.current_zone }}<br><span class="muted small">home: {{ v.home_zone }}</span></td>
+        <tr><td class="mono">{{ v.plate_no }}</td><td class="wrap">{{ v.current_zone }}<br><span class="muted small">home: {{ v.home_zone }}</span></td>
           <td class="actions"><form method="post" action="{{ url_for('pages.vehicle_relocate', vehicle_id=v.vehicle_id) }}">
             {% for zid, zname in zone_choices %}{% if zname == v.home_zone %}<input type="hidden" name="zone_id" value="{{ zid }}">{% endif %}{% endfor %}
             <button class="btn sm">Move home</button></form></td></tr>
