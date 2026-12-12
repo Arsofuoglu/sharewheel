@@ -245,7 +245,7 @@ SELECT v.vehicle_id,
 -- =====================================================================
 -- Part B. Double booking prevented with SELECT ... FOR UPDATE (BR-02)
 -- =====================================================================
--- Scenario: members 7 and 9 both try to book vehicle 5 for
+-- Scenario: members 7 and 8 both try to book vehicle 5 for
 -- 28 Dec 2026 10:00-12:00 UTC at the same moment. Both are ACTIVE and
 -- have no other open booking; the car is AVAILABLE and free then.
 --
@@ -290,9 +290,9 @@ SELECT 'Session A (member 7)' AS session, @overlaps AS overlaps_seen,
        ROW_COUNT() AS rows_inserted;
 COMMIT;
 
--- ===== SESSION B (member 9) =====
+-- ===== SESSION B (member 8) =====
 SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
-SET @member := 9, @vehicle := 5,
+SET @member := 8, @vehicle := 5,
     @start  := '2026-12-28 10:00:00', @end := '2026-12-28 12:00:00';
 START TRANSACTION;
 SELECT status FROM Members WHERE member_id = @member FOR UPDATE INTO @member_status;
@@ -308,7 +308,7 @@ SELECT @member, @vehicle, @start, @end, @rate, 'CONFIRMED'
   FROM DUAL
  WHERE @member_status = 'ACTIVE' AND @vehicle_status = 'AVAILABLE'
    AND @open_bookings = 0 AND @overlaps = 0;
-SELECT 'Session B (member 9)' AS session, @overlaps AS overlaps_seen,
+SELECT 'Session B (member 8)' AS session, @overlaps AS overlaps_seen,
        ROW_COUNT() AS rows_inserted;                                -- 0: the app returns 409
 ROLLBACK;                                                           -- releases the locks
 
@@ -321,5 +321,5 @@ SELECT booking_id, member_id, vehicle_id, start_time, end_time, booked_hourly_ra
 -- penalty or payment, so the RESTRICT foreign keys allow the delete)
 DELETE FROM Bookings
  WHERE vehicle_id = 5 AND start_time = '2026-12-28 10:00:00'
-   AND member_id IN (7, 9) AND status = 'CONFIRMED';
+   AND member_id IN (7, 8) AND status = 'CONFIRMED';
 SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;           -- MySQL default
