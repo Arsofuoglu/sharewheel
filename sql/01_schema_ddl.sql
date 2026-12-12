@@ -3,9 +3,9 @@
 -- Master DDL script: database, 9 tables, triggers and Conger views.
 -- Target: MySQL 8.0.16+ (InnoDB, CHECK constraints enforced), utf8mb4.
 --
--- DRAFT generated from the revised Assignment 1 schema. Owner: DD.
--- Verified on MySQL 8.4.9: runs end-to-end without errors (9 tables,
--- 5 triggers, 5 views); CHECK, UNIQUE, FK and trigger rules tested.
+-- Based on the revised Assignment 1 schema. Owner: DD (ahmtberk).
+-- DD review: verified on MySQL 8.4.13 (9 tables, 5 triggers, 5 views).
+-- Re-ran the full script and checked constraints, triggers and BR-08 billing.
 --
 -- Run: MySQL Workbench > File > Open SQL Script > Execute (lightning icon)
 --   or: mysql -u root -p < sql/01_schema_ddl.sql
@@ -286,15 +286,16 @@ DELIMITER ;
 -- Conger views: derived values computed on demand, never stored
 -- =====================================================================
 
--- BR-08: trip fee = booked 15-minute blocks x booked_hourly_rate / 4
+-- BR-08: charge each started 15-minute block of the booked duration.
+-- Use elapsed seconds so a partial minute still counts toward the next block.
 CREATE VIEW v_trip_fees AS
 SELECT t.trip_id,
        b.booking_id,
        b.member_id,
        b.vehicle_id,
-       CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 15)      AS booked_blocks,
+       (TIMESTAMPDIFF(SECOND, b.start_time, b.end_time) + 899) DIV 900 AS booked_blocks,
        b.booked_hourly_rate,
-       ROUND(CEIL(TIMESTAMPDIFF(MINUTE, b.start_time, b.end_time) / 15)
+       ROUND(((TIMESTAMPDIFF(SECOND, b.start_time, b.end_time) + 899) DIV 900)
              * b.booked_hourly_rate / 4, 2)                            AS trip_fee,
        TIMESTAMPDIFF(MINUTE, t.actual_start, t.actual_end)            AS driven_minutes,
        t.end_km - t.start_km                                          AS distance_km,
