@@ -12,15 +12,15 @@ Everything we need from each other is in this file, so there are no separate mes
 - [x] `sql/03_business_queries.sql` (7 queries and the `FOR UPDATE` transaction)
 
 **Sun 13 Dec, 16:00**
-- [ ] `sql/03_business_queries.sql`, Part B: use member 8 instead of member 9 in session B. Member 9 already has an open booking (BR-04), so the second insert is refused even without the lock.
-- [ ] Upload `report/AID.docx`. The 12 Dec draft was checked: its tables match the database. Correct these points first:
+- [x] `sql/03_business_queries.sql`, Part B: use member 8 instead of member 9 in session B. Member 9 already has an open booking (BR-04), so the second insert is refused even without the lock.
+- [x] Upload `report/AID.docx`. The 12 Dec draft was checked: its tables match the database. Correct these points first:
   - Section 3: member 9 becomes member 8. "Without the transaction" becomes "Without `FOR UPDATE`". Add the `SELECT COUNT(*) INTO @open_bookings` line to the listing.
   - Section 4: MySQL 8.0 becomes 8.4.
   - Add a "Status" line under three weaknesses. W2 and W5 are fixed in the new `01_schema_ddl.sql` (see the top of this file). W7 (zone capacity): the app now warns when the return zone is full. The audit describes the old file, so say that its line numbers refer to the version before 12 Dec.
   - Introduction, W2, "Overall" and section 5: they still say that double payment is blocked only by the app and that the W2 proposal is untested. It is now in the DDL and tested.
   - W9: the numbering stays a written explanation in the BO section, so remove the `DocumentSequences` table from the recommendation.
   - Section 1: 13 of the 14 `FAILED` payments were retried; the other one is still outstanding. Not every car is booked in each quarter of the period (car 28 is retired).
-- [ ] Your paragraph in `report/reflections.md`.
+- [x] Your paragraph in `report/reflections.md`.
 
 ## BO (iam-goktug)
 
