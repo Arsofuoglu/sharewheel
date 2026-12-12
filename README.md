@@ -61,13 +61,15 @@ Full names are in the submitted report.
 
 ## Deadlines (submission: Monday 14 December 2026, 09:00)
 
+Details of the open items: [`report/TODO.md`](report/TODO.md).
+
 | Due | What | Who |
 |---|---|---|
 | Fri 11 Dec, 18:00 | `01_schema_ddl.sql` runs without errors in Workbench; final ERD | DD |
-| Fri 11 Dec, 23:59 | `02_data_seed.sql` | AID |
-| Sat 12 Dec, 18:00 | `03_business_queries.sql`, AI audit (pros and cons) | AID |
-| Sat 12 Dec, 18:00 | Differentiation, traceability matrix, KVKK masking, gapless numbering | BO |
+| Sat 12 Dec, 23:59 | `02_data_seed.sql` | AID |
+| Sun 13 Dec, 16:00 | `03_business_queries.sql`, AI audit (pros and cons) | AID |
+| Sun 13 Dec, 16:00 | Differentiation, traceability matrix, KVKK masking, gapless numbering | BO |
 | Sat 12 Dec, 18:00 | Normalization proofs (1NF → 2NF → 3NF) for 3 tables | DD |
 | Sat 12 Dec | Working app: CRUD, MySQL error handling (1062, 1451, 1452), dashboard | CED |
-| Sun 13 Dec, 12:00 | One-paragraph reflection on the AI audit | All |
+| Sun 13 Dec, 16:00 | One-paragraph reflection on the AI audit | All |
 | Sun 13 Dec, evening | Merged `Squad_27_FinalReport.pdf` and rehearsal | All |
