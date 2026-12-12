@@ -41,7 +41,7 @@ CREATE TABLE Members (
   payment_token      VARCHAR(64)  NULL,                -- provider token, no card data
   status             ENUM('PENDING','ACTIVE','SUSPENDED','CLOSED')
                      NOT NULL DEFAULT 'PENDING',
-  created_at         TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at         DATETIME     NOT NULL DEFAULT (UTC_TIMESTAMP()),
   activated_at       DATETIME     NULL,                -- first activation in UTC
   CONSTRAINT uq_member_email   UNIQUE (email),
   CONSTRAINT uq_member_phone   UNIQUE (phone),
@@ -114,7 +114,7 @@ CREATE TABLE Bookings (
   booked_hourly_rate DECIMAL(8,2) NOT NULL,           -- snapshot of Vehicles.hourly_rate
   status             ENUM('CONFIRMED','ACTIVE','COMPLETED','CANCELLED','NO_SHOW')
                      NOT NULL DEFAULT 'CONFIRMED',
-  created_at         TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at         DATETIME     NOT NULL DEFAULT (UTC_TIMESTAMP()),
   cancelled_at       DATETIME     NULL,
   cancel_reason      ENUM('MEMBER','VEHICLE_UNAVAILABLE','MEMBER_SUSPENDED','OPERATOR') NULL,
   CONSTRAINT fk_book_member  FOREIGN KEY (member_id)
@@ -164,7 +164,7 @@ CREATE TABLE Penalties (
   penalty_type ENUM('LATE_CANCELLATION','NO_SHOW','LATE_RETURN',
                     'LOW_FUEL','WRONG_ZONE') NOT NULL,
   amount       DECIMAL(10,2) NOT NULL,                -- legal snapshot at issue time
-  issued_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  issued_at    DATETIME      NOT NULL DEFAULT (UTC_TIMESTAMP()),
   note         VARCHAR(255)  NULL,
   CONSTRAINT uq_penalty_booking_type UNIQUE (booking_id, penalty_type),
   CONSTRAINT fk_penalty_booking FOREIGN KEY (booking_id)
@@ -180,7 +180,7 @@ CREATE TABLE DamageReports (
   staff_id    INT UNSIGNED NULL,                      -- technician, NULL until assigned
   severity    ENUM('MINOR','MODERATE','SEVERE') NOT NULL,
   description VARCHAR(500) NOT NULL,
-  reported_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reported_at DATETIME     NOT NULL DEFAULT (UTC_TIMESTAMP()),
   resolved_at DATETIME     NULL,
   CONSTRAINT fk_damage_vehicle FOREIGN KEY (vehicle_id)
     REFERENCES Vehicles(vehicle_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -202,10 +202,13 @@ CREATE TABLE Payments (
   provider_txn_id VARCHAR(64)   NOT NULL,
   idempotency_key VARCHAR(64)   NOT NULL,             -- client-generated, stops double charge (EC-7)
   status          ENUM('PENDING','SUCCEEDED','FAILED','REFUNDED') NOT NULL DEFAULT 'PENDING',
-  created_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at      DATETIME      NOT NULL DEFAULT (UTC_TIMESTAMP()),
   paid_at         DATETIME      NULL,
   CONSTRAINT uq_payment_provider_txn UNIQUE (provider_txn_id),
   CONSTRAINT uq_payment_idempotency  UNIQUE (idempotency_key),
+  -- EC-7: at most one SUCCEEDED payment per trip and per penalty (other rows index as NULL)
+  UNIQUE KEY uq_payment_trip_once    ((CASE WHEN status = 'SUCCEEDED' THEN trip_id END)),
+  UNIQUE KEY uq_payment_penalty_once ((CASE WHEN status = 'SUCCEEDED' THEN penalty_id END)),
   CONSTRAINT fk_payment_trip    FOREIGN KEY (trip_id)    REFERENCES Trips(trip_id),          -- no clause: used in CHECK
   CONSTRAINT fk_payment_penalty FOREIGN KEY (penalty_id) REFERENCES Penalties(penalty_id),  -- no clause: used in CHECK
   CONSTRAINT chk_payment_one_target CHECK ((trip_id IS NULL) <> (penalty_id IS NULL)),
@@ -353,7 +356,7 @@ SELECT pe.penalty_id,
        pe.penalty_type,
        pe.amount,
        pe.issued_at,
-       DATEDIFF(CURRENT_DATE, DATE(pe.issued_at))                     AS days_open,
+       DATEDIFF(UTC_DATE(), DATE(pe.issued_at))                       AS days_open,
        EXISTS (SELECT 1 FROM Payments p
                 WHERE p.penalty_id = pe.penalty_id AND p.status = 'SUCCEEDED') AS is_paid
   FROM Penalties pe

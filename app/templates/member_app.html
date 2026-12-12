@@ -26,6 +26,7 @@
   .phone .btn { width: 100%; justify-content: center; padding: 10px; border-radius: 10px; }
   .phone .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .phone label.f { margin-bottom: 8px; }
+  .full-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--upd); color: var(--upd-ink); }
   .map svg { width: 100%; height: auto; display: block; }
   .map .zone { cursor: pointer; }
   .map .zone circle { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
@@ -211,6 +212,21 @@ function searchTile() {
     <button class="btn primary" id="ph-search">Search</button></div>${res}`;
 }
 
+// Zone capacity is a warning, not a block: a member who cannot end the trip would keep paying for lateness
+const isFull = (z) => z.parked_vehicles >= z.capacity;
+function warnIfFull() {
+  const sel = $("ph-ret"), box = $("ph-full");
+  if (!sel) return;
+  const zone = ZONES.find((z) => z.zone_id == sel.value);
+  box.hidden = !zone || !isFull(zone);
+  if (box.hidden) return;
+  const dist = (z) => Math.hypot(z.latitude - zone.latitude, (z.longitude - zone.longitude) * Math.cos(zone.latitude * Math.PI / 180));
+  const near = ZONES.filter((z) => !isFull(z)).sort((a, b) => dist(a) - dist(b))[0];
+  box.textContent = `${zone.zone_name} is full (${zone.parked_vehicles}/${zone.capacity}).` +
+    (near ? ` Nearest zone with a free space: ${near.zone_name} (${near.parked_vehicles}/${near.capacity}).` : "") +
+    (near && near.zone_id != sel.dataset.home ? " Returning outside the home zone has a penalty (BR-11)." : "");
+}
+
 function bookingTile(b) {
   const head = `<h3>${b.status === "ACTIVE" ? "On the road" : "Booked"} · ${esc(b.brand)} ${esc(b.model)}</h3>
     <div class="sub small muted">${esc(b.plate_no)} · ${fmt(b.start_time)} → ${fmt(b.end_time)} · ${b.booked_hourly_rate} TRY/h</div>`;
@@ -220,12 +236,13 @@ function bookingTile(b) {
       <div class="two"><button class="btn primary" data-start="${b.booking_id}">Unlock &amp; start</button>
       <button class="btn danger" data-cancel="${b.booking_id}">Cancel</button></div></div>`;
   }
-  const zoneOpts = ZONES.map((z) => `<option value="${z.zone_id}" ${z.zone_id == b.home_zone_id ? "selected" : ""}>${esc(z.zone_name)}${z.zone_id == b.home_zone_id ? " (home)" : ""}</option>`).join("");
+  const zoneOpts = ZONES.map((z) => `<option value="${z.zone_id}" ${z.zone_id == b.home_zone_id ? "selected" : ""}>${esc(z.zone_name)} · ${z.parked_vehicles}/${z.capacity}${isFull(z) ? " full" : ""}${z.zone_id == b.home_zone_id ? " (home)" : ""}</option>`).join("");
   return `<div class="tile">${head}
     <div class="small muted" style="margin:6px 0 10px">Started ${fmt(b.actual_start)}</div>
     <div class="two"><label class="f">Odometer km<input type="number" id="ph-km" placeholder="end km"></label>
     <label class="f">Fuel (%)<input type="number" id="ph-fuel1" value="60" min="0" max="100"></label></div>
-    <label class="f">Return zone<select id="ph-ret">${zoneOpts}</select></label>
+    <label class="f">Return zone<select id="ph-ret" data-home="${b.home_zone_id}">${zoneOpts}</select></label>
+    <p class="small full-note" id="ph-full" role="status" hidden></p>
     <button class="btn primary" data-end="${b.trip_id}">End trip &amp; lock</button></div>`;
 }
 
@@ -247,6 +264,8 @@ async function renderFines() {
 function wire() {
   const q = (sel) => document.querySelectorAll("#ph-body " + sel);
   $("ph-zone") && ($("ph-zone").onchange = (e) => { S.zone = +e.target.value || null; S.results = null; drawMap(); });
+  $("ph-ret") && ($("ph-ret").onchange = warnIfFull);
+  warnIfFull();
   $("ph-search") && ($("ph-search").onclick = async () => {
     S.start = $("ph-start").value; S.hours = +$("ph-hours").value; S.zone = +$("ph-zone").value || null;
     if (!S.zone) return toast("err", "Choose a zone first (or click one on the map).");
@@ -268,6 +287,7 @@ function wire() {
     try {
       const r = await call("POST", `/api/bookings/${b.dataset.start}/trip`, { start_fuel_pct: +$("ph-fuel0").value });
       toast("ok", r.already_started ? "Trip was already running (EC-2)." : `<span class="code">HTTP 201</span> Car unlocked. Trip #${r.trip_id} started.`);
+      await loadZones();
     } catch (e) { fail(e); }
     renderDrive();
   });

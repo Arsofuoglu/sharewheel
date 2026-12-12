@@ -34,6 +34,8 @@ mysql -u root -p < sql/01_schema_ddl.sql
 mysql -u root -p sharewheel < sql/02_data_seed.sql
 ```
 
+All times are stored in UTC. For manual queries in Workbench, run `SET time_zone = '+00:00';` first and use `UTC_TIMESTAMP()` instead of `NOW()`.
+
 ### 2. Run the app
 ```
 python -m venv .venv

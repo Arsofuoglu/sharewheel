@@ -285,7 +285,8 @@ def booking_detail(booking_id):
                      "(SELECT penalty_id FROM Penalties WHERE booking_id = %s) ORDER BY payment_id",
                      (trip["trip_id"] if trip else 0, booking_id))
     return render_template("booking.html", b=b, trip=trip, fee=fee, penalties=penalties, payments=payments,
-                           zones=zone_options(), new_key=uuid.uuid4().hex, now=clock.now())
+                           zones=query("SELECT zone_id, zone_name, capacity, parked_vehicles FROM v_zone_occupancy "
+                                       "ORDER BY zone_name"), new_key=uuid.uuid4().hex, now=clock.now())
 
 
 @pages.post("/bookings/<int:booking_id>/cancel")

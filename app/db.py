@@ -183,6 +183,8 @@ UNIQUE_MESSAGES = {
     "uq_penalty_booking_type": "This booking already has a penalty of this type.",
     "uq_payment_idempotency": "This payment request was already received.",
     "uq_payment_provider_txn": "This provider transaction is already recorded.",
+    "uq_payment_trip_once": "This trip is already paid.",
+    "uq_payment_penalty_once": "This penalty is already paid.",
 }
 
 # 1451: a parent row cannot be deleted because child rows point to it.

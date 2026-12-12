@@ -58,7 +58,7 @@
             <label class="f">End km<input type="number" name="end_km" value="{{ trip.start_km + 24 }}"></label>
             <label class="f">Fuel %<input type="number" name="end_fuel_pct" value="60" min="0" max="100"></label>
             <label class="f">Return zone
-              <select name="return_zone_id">{% for zid, zname in zones %}<option value="{{ zid }}" {{ 'selected' if zid == b.home_zone_id }}>{{ zname }}{{ ' (home)' if zid == b.home_zone_id }}</option>{% endfor %}</select></label>
+              <select name="return_zone_id">{% for z in zones %}<option value="{{ z.zone_id }}" {{ 'selected' if z.zone_id == b.home_zone_id }}>{{ z.zone_name }} · {{ z.parked_vehicles }}/{{ z.capacity }}{{ ' full' if z.parked_vehicles >= z.capacity }}{{ ' (home)' if z.zone_id == b.home_zone_id }}</option>{% endfor %}</select></label>
           </div>
           <div class="row-actions"><button class="btn primary">End trip</button>
             <span class="muted small" style="align-self:center">Late return, fuel under 25 % and wrong zone create penalties (BR-09/10/11).</span></div>
