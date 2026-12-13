@@ -8,9 +8,9 @@ CEN3007 Database Systems I · Fall 2026 · Squad 27 · Final Project (Lab 3)
 
 | Path | Contents | Owner |
 |---|---|---|
-| `sql/01_schema_ddl.sql` | Database, 9 tables, constraints, triggers, Conger views | DD |
-| `sql/02_data_seed.sql` | 50–100+ coherent seed rows | AID |
-| `sql/03_business_queries.sql` | 5+ analytics queries (joins, window functions, CTEs) and a `SELECT ... FOR UPDATE` transaction | AID |
+| `sql/01_schema_ddl.sql` | Database, 9 tables, constraints, triggers, Conger views, KVKK masking view | DD |
+| `sql/02_data_seed.sql` | 552 coherent seed rows | AID |
+| `sql/03_business_queries.sql` | 7 analytics queries (joins, window functions, CTEs) and a `SELECT ... FOR UPDATE` transaction | AID |
 | `app/` | Client application connected to the live MySQL database | CED |
 | `report/` | Report sections and the four member reflections | All |
 
@@ -55,23 +55,3 @@ Create a `.env` file with your MySQL login first, then open http://127.0.0.1:500
 | Client & Endpoint Developer (CED) | [Arsofuoglu](https://github.com/Arsofuoglu) |
 
 Full names are in the submitted report.
-
-## Working rules
-- Edit only the files you own (see the table above). This avoids merge conflicts.
-- No git? Use GitHub's **Add file → Upload files** on the right folder.
-- Never commit passwords. The app reads its database password from a local `.env` file, which is git-ignored.
-
-## Deadlines (submission: Monday 14 December 2026, 09:00)
-
-Details of the open items: [`report/TODO.md`](report/TODO.md).
-
-| Due | What | Who |
-|---|---|---|
-| Fri 11 Dec, 18:00 | `01_schema_ddl.sql` runs without errors in Workbench; final ERD | DD |
-| Sat 12 Dec, 23:59 | `02_data_seed.sql` | AID |
-| Sun 13 Dec, 16:00 | `03_business_queries.sql`, AI audit (pros and cons) | AID |
-| Sun 13 Dec, 16:00 | Differentiation, traceability matrix, KVKK masking, gapless numbering | BO |
-| Sat 12 Dec, 18:00 | Normalization proofs (1NF → 2NF → 3NF) for 3 tables | DD |
-| Sat 12 Dec | Working app: CRUD, MySQL error handling (1062, 1451, 1452), dashboard | CED |
-| Sun 13 Dec, 16:00 | One-paragraph reflection on the AI audit | All |
-| Sun 13 Dec, evening | Merged `Squad_27_FinalReport.pdf` and rehearsal | All |
