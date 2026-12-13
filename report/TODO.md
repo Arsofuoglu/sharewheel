@@ -37,10 +37,11 @@ Everything we need from each other is in this file, so there are no separate mes
 ## DD (ahmtberk)
 
 **Sun 13 Dec, 16:00**
-- [ ] Read the two fixes in `sql/01_schema_ddl.sql` (see the top of this file) and change anything you disagree with. You will explain this file at the defense.
-- [ ] `report/DD.docx`: change the five time columns from `TIMESTAMP` to `DATETIME` in the ERD, and add both fixes to the changelog. Run the new script once and update the "Final DDL review" paragraph.
-- [ ] `sql/01_schema_ddl.sql` still has two `TODO` comments (audit finding W9). The BO replaces the one at the end with the `v_members_masked` view; check that it runs. Replace the numbering one with a short note that points to the BO section, so no new table is needed.
-- [ ] After the AI audit: extend your reflection so that it evaluates the audit's feedback on the schema.
+- [x] Review the W2 payment indexes and W5 UTC changes in `sql/01_schema_ddl.sql` and verify them in MySQL. Be ready to explain them at the defense.
+- [x] `report/DD.docx`: update the five ERD column types and add both fixes to the changelog. Run scripts 01 and 02 and record the result in "Final DDL review".
+- [x] W9: Replace the numbering TODO in `sql/01_schema_ddl.sql` with a reference to the BO report section.
+- [ ] W9: Check that `v_members_masked` runs after the BO adds it at the end of `sql/01_schema_ddl.sql`.
+- [x] Extend the DD reflection with an evaluation of the AI audit's feedback on the schema.
 
 ## CED (Arsofuoglu)
 - [x] Test the app with the real seed data and retake the screenshots.
