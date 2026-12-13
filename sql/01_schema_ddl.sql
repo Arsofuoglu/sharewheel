@@ -216,11 +216,8 @@ CREATE TABLE Payments (
   CONSTRAINT chk_payment_paid_at    CHECK ((status IN ('SUCCEEDED','REFUNDED')) = (paid_at IS NOT NULL))
 ) ENGINE = InnoDB;
 
--- TODO (BO + DD): gapless legal document numbering (Lab 3 spec).
--- AUTO_INCREMENT is NOT gapless (a rolled-back INSERT burns its number),
--- so receipts need e.g. a DocumentSequences counter row locked with
--- SELECT ... FOR UPDATE and an Invoices/Receipts table. Decide and add here.
-
+-- Gapless legal document numbering (W9): see the BO report section.
+-- AUTO_INCREMENT assigns surrogate primary keys and can leave gaps.
 -- =====================================================================
 -- Triggers (rules a CHECK cannot express)
 -- =====================================================================
