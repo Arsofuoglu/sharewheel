@@ -402,5 +402,34 @@ SELECT z.zone_id,
          ON fs.current_zone_id = z.zone_id AND fs.in_use = 0
  GROUP BY z.zone_id, z.zone_name, z.capacity;
 
--- TODO (BO): KVKK/GDPR masking view for support staff, e.g. v_members_masked
--- showing e-mail, phone and licence number partly hidden.
+-- KVKK masking (W9, BO): member data for support staff with direct
+-- identifiers partly hidden. Support staff get SELECT on this view only,
+-- never on Members, so they see enough to recognise a caller but not the
+-- full e-mail, phone or licence number. birth_date and payment_token are
+-- left out (data minimisation, KVKK Art. 4). No TCKN or card data is stored.
+--   e-mail  ali.yilmaz1@example.test -> a***@example.test (fixed 3 stars hide the length)
+--   phone   +90 555 101 1007         -> +90 5** *** **07
+--   licence DL-412037                -> **-***037
+-- Example grant (run once as root; roles are server-wide, so not in this script):
+--   CREATE ROLE IF NOT EXISTS sharewheel_support;
+--   GRANT SELECT ON sharewheel.v_members_masked TO sharewheel_support;
+CREATE VIEW v_members_masked AS
+SELECT m.member_id,
+       m.first_name,
+       CONCAT(LEFT(m.last_name, 1), '.')                                    AS last_name_initial,
+       CONCAT(LEFT(m.email, 1), '***', SUBSTRING(m.email, LOCATE('@', m.email))) AS email_masked,
+       CASE WHEN CHAR_LENGTH(m.phone) > 7
+            THEN CONCAT(LEFT(m.phone, 5),
+                        REGEXP_REPLACE(SUBSTRING(m.phone, 6, CHAR_LENGTH(m.phone) - 7), '[0-9]', '*'),
+                        RIGHT(m.phone, 2))
+            ELSE REPEAT('*', CHAR_LENGTH(m.phone)) END                      AS phone_masked,
+       CASE WHEN CHAR_LENGTH(m.license_no) > 5
+            THEN CONCAT(REGEXP_REPLACE(LEFT(m.license_no, CHAR_LENGTH(m.license_no) - 3),
+                                       '[[:alnum:]]', '*'),
+                        RIGHT(m.license_no, 3))
+            ELSE REPEAT('*', CHAR_LENGTH(m.license_no)) END                 AS license_masked,
+       (m.payment_token IS NOT NULL)                                        AS has_payment_method,
+       m.status,
+       m.created_at,
+       m.activated_at
+  FROM Members m;
